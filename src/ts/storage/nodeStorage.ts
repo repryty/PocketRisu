@@ -335,6 +335,8 @@ export interface AssetManifestPage {
     offset: number
     limit: number
     items: AssetManifestTuple[]
+    /** Absolute index per row (searched pages). */
+    indices?: number[]
 }
 
 export type AssetManifestOperation =
@@ -1015,7 +1017,11 @@ export class NodeStorage{
         const params = new URLSearchParams()
         if (options.offset != null) params.set('offset', String(options.offset))
         if (options.limit != null) params.set('limit', String(options.limit))
-        if (options.search) params.set('search', options.search)
+        if (options.search) {
+            params.set('search', options.search)
+            // Page shape with `indices`; avoids stale HTTP-cached responses.
+            params.set('pv', '2')
+        }
         // The server caches pages as immutable (content-addressed ids); the
         // format version in the URL keeps a newer client from reading a page
         // shape cached by an older one.

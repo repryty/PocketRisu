@@ -1,11 +1,13 @@
 <script lang="ts">
   import { untrack } from 'svelte'
-  import { ChevronLeft, ChevronRight, X, Search as SearchIcon } from '@lucide/svelte'
+  import { ChevronLeft, ChevronRight, X, Search as SearchIcon, Regex as RegexIcon } from '@lucide/svelte'
   import { language } from 'src/lang'
   import { getFileSrc } from 'src/ts/globalApi.svelte'
   import { assetViewerStore, closeAssetViewer } from 'src/ts/assetViewer.svelte'
+  import { buildNameMatcher, toThumbnailSrc } from 'src/ts/assetManagerOps'
 
   let search = $state('')
+  let regexMode = $state(false)
   let zoomIndex = $state(-1) // index into the filtered list; -1 means grid view
   let srcs = $state<string[]>([]) // resolved asset URL per source item index
   let track = $state<HTMLDivElement | null>(null) // the horizontal scroll-snap container
@@ -21,10 +23,10 @@
     })
   })
 
+  const matcher = $derived(buildNameMatcher(search, regexMode))
   const filtered = $derived.by(() => {
-    const query = search.trim().toLowerCase()
     const indexed = assetViewerStore.items.map((item, i) => ({ ...item, origIndex: i }))
-    return query ? indexed.filter((item) => item.name.toLowerCase().includes(query)) : indexed
+    return search.trim() ? indexed.filter((item) => matcher.match(item.name)) : indexed
   })
 
   const current = $derived(zoomIndex >= 0 ? (filtered[zoomIndex] ?? null) : null)
@@ -85,10 +87,19 @@
       <div class="relative">
         <SearchIcon size={14} class="absolute left-2 top-1/2 -translate-y-1/2 text-white/40 pointer-events-none" />
         <input
-          class="w-40 sm:w-56 pl-7 pr-2 py-1.5 rounded bg-white/5 border border-white/15 text-white text-sm placeholder:text-white/30 focus:outline-none focus:border-white/40"
-          placeholder={language.search}
+          class="w-40 sm:w-56 pl-7 pr-8 py-1.5 rounded bg-white/5 border text-white text-sm placeholder:text-white/30 focus:outline-none focus:border-white/40 {matcher.error ? 'border-draculared' : 'border-white/15'} {regexMode ? 'font-mono' : ''}"
+          placeholder={regexMode ? language.assetRegexPlaceholder : language.search}
+          title={matcher.error ?? ''}
           bind:value={search}
         />
+        <button
+          class="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded-sm hover:text-white {regexMode ? 'text-white' : 'text-white/40'}"
+          title={language.assetRegex}
+          aria-pressed={regexMode}
+          onclick={() => (regexMode = !regexMode)}
+        >
+          <RegexIcon size={14} />
+        </button>
       </div>
       <button
         class="w-9 h-9 rounded-full border border-white/20 bg-black/50 hover:bg-black/70 flex items-center justify-center text-white transition-colors"
@@ -112,7 +123,7 @@
             onclick={() => (zoomIndex = i)}
           >
             {#if srcs[item.origIndex]}
-              <img alt={item.name} class="w-full h-full object-cover" src={srcs[item.origIndex]} loading="lazy" />
+              <img alt={item.name} class="w-full h-full object-cover" src={toThumbnailSrc(srcs[item.origIndex], item.ext)} loading="lazy" decoding="async" />
             {/if}
             <div class="absolute inset-x-0 bottom-0 pt-6 pb-1.5 px-2 bg-gradient-to-t from-black/80 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-150">
               <p class="text-white text-[11px] truncate leading-tight">{item.name}</p>

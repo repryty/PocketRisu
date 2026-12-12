@@ -17,7 +17,8 @@
     import Help from "../Others/Help.svelte";
     import { exportChar, hydrateCharacterAssets } from "src/ts/characterCards";
     import { getElevenTTSVoices, getWebSpeechTTSVoices, getVOICEVOXVoices, oaiVoices, getNovelAIVoices } from "src/ts/process/tts";
-    import { appendAssetManifestItems, editAssetManifest, forageStorage, getFileSrc, loadAssetManifestItems, recoverAssetManifestConflict } from "src/ts/globalApi.svelte";
+    import { loadAssetManifestItems } from "src/ts/globalApi.svelte";
+    import AdditionalAssetManager from "./AdditionalAssetManager.svelte";
 import { openAssetViewer, hasImageAssets } from "src/ts/assetViewer.svelte";
     import TextInput from "../UI/GUI/TextInput.svelte";
     import ShInput from "../UI/GUI/ShInput.svelte";
@@ -93,139 +94,17 @@ import ShButton from "../UI/GUI/ShButton.svelte";
     });
 
 
-    let assetFileExtensions:string[] = $state([])
-    let assetFilePath:string[] = $state([])
     // Starts empty and is filled by the effect below before first paint —
     // initializing from the character directly crashes when none is selected.
     let licensed = $state('')
-    let manifestItems:[string, string, string][] = $state([])
-    let manifestOffset = $state(0)
-    let manifestTotal = $state(0)
-    let manifestLoading = $state(false)
     let converting = $state(false)
-    const manifestPageSize = 100
-
     function currentChar(): character {
         return DBState.db.characters[$selectedCharID] as character
     }
 
-    // This panel stays mounted across character switches, so the loaded page
-    // is tagged with the character it belongs to. Row actions index into the
-    // current character's manifest; running them against another character's
-    // page would rename or delete the wrong asset.
-    let manifestOwner: string | null = $state(null)
-    let manifestRequestSeq = 0
-
-    function clearManifestPage() {
-        manifestRequestSeq++
-        manifestItems = []
-        manifestOffset = 0
-        manifestTotal = 0
-        manifestOwner = null
-        manifestLoading = false
-        assetFileExtensions = []
-        assetFilePath = []
-    }
-
-    function manifestPageIsCurrent(char: character) {
-        return !!char?.additionalAssetManifest && manifestOwner === char.chaId
-    }
-
-    async function loadCharacterManifestPage(offset = 0) {
-        const char = currentChar()
-        const manifest = char?.additionalAssetManifest
-        if (!manifest) return
-        const seq = ++manifestRequestSeq
-        manifestLoading = true
-        try {
-            const page = await forageStorage.getAssetManifestPage(manifest, {
-                offset,
-                limit: manifestPageSize,
-            })
-            // A newer load (or a character switch) superseded this one.
-            if (seq !== manifestRequestSeq || currentChar()?.chaId !== char.chaId) return
-            manifestItems = page.items as [string, string, string][]
-            manifestOffset = page.offset
-            manifestTotal = page.total
-            manifestOwner = char.chaId
-            assetFileExtensions = []
-            assetFilePath = []
-        } finally {
-            if (seq === manifestRequestSeq) manifestLoading = false
-        }
-    }
-
-    $effect(() => {
-        const chaId = currentCharacter?.chaId
-        untrack(() => {
-            if (manifestOwner === chaId) return
-            if (manifestOwner !== null) clearManifestPage()
-            if (viewSubMenu === 2 && currentChar()?.additionalAssetManifest) void loadCharacterManifestPage(0)
-        })
-    })
-
-    async function openCharacterAssetsTab() {
+    function openCharacterAssetsTab() {
         viewSubMenu = 2
-        if (currentChar().additionalAssetManifest) await loadCharacterManifestPage(0)
-        else currentChar().additionalAssets ??= []
-    }
-
-    async function addCharacterManifestAsset(item: [string, string, string]) {
-        const char = currentChar()
-        if (!char.additionalAssetManifest) {
-            char.additionalAssets ??= []
-            char.additionalAssets.push(item)
-            char.additionalAssets = char.additionalAssets
-            return
-        }
-        try {
-            char.additionalAssetManifest = await editAssetManifest(char.additionalAssetManifest, [
-                { type: 'append', item },
-            ])
-            const lastPageOffset = Math.floor((char.additionalAssetManifest.count - 1) / manifestPageSize) * manifestPageSize
-            await loadCharacterManifestPage(lastPageOffset)
-        } catch (error) {
-            if (!await recoverAssetManifestConflict(error, () => loadCharacterManifestPage(0))) throw error
-        }
-    }
-
-    async function renameCharacterManifestAsset(index: number, name: string) {
-        const char = currentChar()
-        if (!char.additionalAssetManifest) return
-        if (!manifestPageIsCurrent(char)) return
-        // The row on screen now; another page or a reload may replace it
-        // while the rename is in flight.
-        const row = manifestItems[index]
-        try {
-            char.additionalAssetManifest = await editAssetManifest(char.additionalAssetManifest, [
-                { type: 'rename', index: manifestOffset + index, name },
-            ])
-            // Rename in place: reloading the page swapped the whole table for
-            // a loading row, which threw the scroll back to the top.
-            if (row && manifestItems[index] === row) row[0] = name
-        } catch (error) {
-            if (!await recoverAssetManifestConflict(error, () => loadCharacterManifestPage(0))) throw error
-        }
-    }
-
-    async function removeCharacterManifestAsset(index: number) {
-        const char = currentChar()
-        if (char.additionalAssetManifest && !manifestPageIsCurrent(char)) return
-        char.chats[char.chatPage].fmIndex = -1
-        if (!char.additionalAssetManifest) {
-            char.additionalAssets?.splice(index, 1)
-            char.additionalAssets = char.additionalAssets
-            return
-        }
-        try {
-            char.additionalAssetManifest = await editAssetManifest(char.additionalAssetManifest, [
-                { type: 'remove', index: manifestOffset + index },
-            ])
-            const nextOffset = Math.min(manifestOffset, Math.max(0, Math.floor((char.additionalAssetManifest.count - 1) / manifestPageSize) * manifestPageSize))
-            await loadCharacterManifestPage(nextOffset)
-        } catch (error) {
-            if (!await recoverAssetManifestConflict(error, () => loadCharacterManifestPage(0))) throw error
-        }
+        if (!currentChar().additionalAssetManifest) currentChar().additionalAssets ??= []
     }
 
     async function openCharacterAssetViewer() {
@@ -242,23 +121,6 @@ import ShButton from "../UI/GUI/ShButton.svelte";
     });
 
 
-    $effect.pre(() => {
-        if (!currentCharacter) return
-        if(DBState.db.characters[$selectedCharID].type ==='character' && DBState.db.useAdditionalAssetsPreview){
-            const assets = currentChar().additionalAssetManifest ? manifestItems : currentChar().additionalAssets
-            if(assets){
-                for(let i = 0; i < assets.length; i++){
-                    if(assets[i].length > 2 && assets[i][2]) {
-                        assetFileExtensions[i] = assets[i][2]
-                    } else
-                        assetFileExtensions[i] = assets[i][1].split('.').pop()
-                    getFileSrc(assets[i][1]).then((filePath) => {
-                        assetFilePath[i] = filePath
-                    })
-                }
-            }
-        }
-    });
 
     $effect.pre(() => {
         if (!currentCharacter) return
@@ -414,6 +276,27 @@ import ShButton from "../UI/GUI/ShButton.svelte";
     </div>
 {/if}
 
+
+{#snippet prebuiltExcludeToggle(asset: [string, string, string])}
+    {#if DBState.db.useAdditionalAssetsPreview}
+        <button class="shrink-0 hover:text-primary" class:text-textcolor2={currentChar()?.prebuiltAssetExclude?.includes?.(asset[1])} onclick={() => {
+            const char = currentChar()
+            char.prebuiltAssetExclude ??= []
+            if(char.prebuiltAssetExclude.includes(asset[1])){
+                char.prebuiltAssetExclude = char.prebuiltAssetExclude.filter((e) => e !== asset[1])
+            }
+            else {
+                char.prebuiltAssetExclude.push(asset[1])
+            }
+        }}>
+            {#if currentChar()?.prebuiltAssetExclude?.includes?.(asset[1])}
+                <ImageOffIcon />
+            {:else}
+                <ImageIcon />
+            {/if}
+        </button>
+    {/if}
+{/snippet}
 
 {#snippet assetViewerButton()}
     {#if DBState.db.characters[$selectedCharID].type === 'character' && (currentChar().additionalAssetManifest || hasImageAssets(currentChar().additionalAssets))}
@@ -669,117 +552,15 @@ import ShButton from "../UI/GUI/ShButton.svelte";
                 <OptionInput value="dynamic">{language.dynamic}</OptionInput>
             </SelectInput>
             {/if}
-            <div class="w-full max-w-full border border-selected rounded-md p-2 mt-2">
-                <table class="contain w-full max-w-full tabler mt-2">
-                <tbody>
-                    <tr>
-                        <th class="font-medium">{language.value}</th>
-                        <th class="font-medium cursor-pointer w-10">
-                            <button class="hover:text-primary" onclick={async () => {
-                                if(DBState.db.characters[$selectedCharID].type === 'character'){
-                                    const da = await selectMultipleFile(['png', 'webp', 'mp4', 'mp3', 'gif', 'jpeg', 'jpg', 'ttf', 'otf', 'css', 'webm', 'woff', 'woff2', 'svg', 'avif'])
-                                    if(!da){
-                                        return
-                                    }
-                                    const appended: [string, string, string][] = []
-                                    for(const f of da){
-                                        const img = f.data
-                                        const name = f.name
-                                        const extension = name.split('.').pop().toLowerCase()
-                                        const imgp = await saveAsset(img,'', extension)
-                                        if (currentChar().additionalAssetManifest) appended.push([name, imgp, extension])
-                                        else await addCharacterManifestAsset([name, imgp, extension])
-                                    }
-                                    const char = currentChar()
-                                    if (char.additionalAssetManifest && appended.length > 0) {
-                                        try {
-                                            char.additionalAssetManifest = await appendAssetManifestItems(char.additionalAssetManifest, appended)
-                                            const lastPageOffset = Math.floor((char.additionalAssetManifest.count - 1) / manifestPageSize) * manifestPageSize
-                                            await loadCharacterManifestPage(lastPageOffset)
-                                        } catch (error) {
-                                            if (!await recoverAssetManifestConflict(error, () => loadCharacterManifestPage(0))) throw error
-                                        }
-                                    }
-                                }
-                            }}>
-                                <PlusIcon />
-                            </button>
-                        </th>
-                    </tr>
-                    {#if manifestLoading}
-                        <tr><td class="text-textcolor2">{language.storageLoading}</td></tr>
-                    {:else if currentChar().additionalAssetManifest ? manifestTotal === 0 : (!currentChar().additionalAssets || currentChar().additionalAssets.length === 0)}
-                        <tr>
-                            <td class="text-textcolor2"> No Assets</td>
-                        </tr>
-                    {:else}
-                        {#each (currentChar().additionalAssetManifest ? manifestItems : currentChar().additionalAssets) as assets, i}
-                            <tr>
-                                <td class="font-medium truncate">
-                                    {#if assetFilePath[i] && DBState.db.useAdditionalAssetsPreview}
-                                        {#if assetFileExtensions[i] === 'mp4'}
-                                        <!-- svelte-ignore a11y_media_has_caption -->
-                                            <video controls class="mt-2 px-2 w-full m-1 rounded-md"><source src={assetFilePath[i]} type="video/mp4"></video>
-                                        {:else if assetFileExtensions[i] === 'mp3'}
-                                            <audio controls class="mt-2 px-2 w-full h-16 m-1 rounded-md" loop><source src={assetFilePath[i]} type="audio/mpeg"></audio>
-                                        {:else if ['png', 'webp', 'jpeg', 'jpg', 'gif'].includes(assetFileExtensions[i])}
-                                            <img src={assetFilePath[i]} class="w-16 h-16 m-1 rounded-md" alt={assets[0]}/>
-                                        {/if}
-                                    {/if}
-                                    {#if currentChar().additionalAssetManifest}
-                                        <ShInput
-                                            className="mb-4"
-                                            autocomplete="off"
-                                            value={assets[0]}
-                                            onchange={(event) => renameCharacterManifestAsset(i, event.currentTarget.value)}
-                                            placeholder="..."
-                                        />
-                                    {:else}
-                                        <ShInput className="mb-4" autocomplete="off" bind:value={DBState.db.characters[$selectedCharID].additionalAssets[i][0]} placeholder="..." />
-                                    {/if}
-                                </td>
-                                
-                                <th class="font-medium cursor-pointer w-10">
-                                    <button class="hover:text-draculared" onclick={() => removeCharacterManifestAsset(i)}>
-                                        <TrashIcon />
-                                    </button>
-                                    {#if DBState.db.useAdditionalAssetsPreview}
-                                        <button class="hover:text-primary" class:text-textcolor2={DBState.db.characters[$selectedCharID].prebuiltAssetExclude?.includes?.(assets[1])} onclick={() => {
-                                            DBState.db.characters[$selectedCharID].prebuiltAssetExclude ??= []
-                                            if(DBState.db.characters[$selectedCharID].prebuiltAssetExclude.includes(assets[1])){
-                                                DBState.db.characters[$selectedCharID].prebuiltAssetExclude = DBState.db.characters[$selectedCharID].prebuiltAssetExclude.filter((e) => e !== assets[1])
-                                            }
-                                            else {
-                                                DBState.db.characters[$selectedCharID].prebuiltAssetExclude.push(assets[1])
-                                            }
-                                        }}>
-                                            {#if DBState.db.characters[$selectedCharID]?.prebuiltAssetExclude?.includes?.(assets[1])}
-                                                <ImageOffIcon />
-                                            {:else}
-                                                <ImageIcon />
-                                            {/if}
-                                        </button>
-                                    {/if}
-                                </th>
-                            </tr>
-                        {/each}
-                    {/if}
-                </tbody>
-                </table>
-                {#if currentChar().additionalAssetManifest && manifestTotal > manifestPageSize}
-                    <div class="mt-2 flex items-center justify-between gap-2">
-                        <ShButton
-                            disabled={manifestOffset === 0 || manifestLoading}
-                            onclick={() => loadCharacterManifestPage(Math.max(0, manifestOffset - manifestPageSize))}
-                        >←</ShButton>
-                        <span>{manifestOffset + 1}–{Math.min(manifestOffset + manifestItems.length, manifestTotal)} / {manifestTotal}</span>
-                        <ShButton
-                            disabled={manifestOffset + manifestPageSize >= manifestTotal || manifestLoading}
-                            onclick={() => loadCharacterManifestPage(manifestOffset + manifestPageSize)}
-                        >→</ShButton>
-                    </div>
-                {/if}
-            </div>
+            <AdditionalAssetManager
+                ownerKey={currentChar()?.chaId ?? String($selectedCharID)}
+                getManifest={() => currentChar()?.additionalAssetManifest}
+                setManifest={(descriptor) => { currentChar().additionalAssetManifest = descriptor }}
+                getInline={() => currentChar()?.additionalAssets as [string, string, string][]}
+                setInline={(items) => { currentChar().additionalAssets = items }}
+                onRemoved={() => { const char = currentChar(); char.chats[char.chatPage].fmIndex = -1 }}
+                rowActions={prebuiltExcludeToggle}
+            />
     {/if}
 {:else if $CharConfigSubMenu === 3}
     {#if !$MobileGUI}

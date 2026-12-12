@@ -1,6 +1,7 @@
 import { getDatabase } from "./storage/database.svelte"
 import { readImage } from "./globalApi.svelte"
 import { requestChatData } from "./process/request/request"
+import { collectStreamingText } from "./process/request/shared"
 import { defaultPersonaDescribePrompt } from "./storage/defaultPrompts"
 import { saveUserPersona } from "./persona"
 
@@ -42,14 +43,30 @@ export async function generatePersonaSheet(abortSignal?: AbortSignal): Promise<P
             multimodals: [{ type: 'image', base64 }],
         }],
         bias: {},
-        useStreaming: false,
+        // Follows the streaming setting; a stream is drained below.
+        useStreaming: true,
         noMultiGen: true,
     }, 'model', abortSignal)
 
     if (rq.type === 'fail') return { ok: false, reason: 'fail', error: rq.result }
-    if (rq.type !== 'success') return { ok: false, reason: 'fail', error: 'Unexpected response type' }
 
-    let text = rq.result
+    let raw: string
+    if (rq.type === 'success') {
+        raw = rq.result
+    } else if (rq.type === 'streaming') {
+        try {
+            raw = await collectStreamingText(rq.result)
+        } catch (error) {
+            return { ok: false, reason: 'fail', error: error instanceof Error ? error.message : String(error) }
+        }
+        if (abortSignal?.aborted) return { ok: false, reason: 'fail', error: 'Aborted' }
+    } else if (rq.type === 'multiline') {
+        raw = rq.result.map((line) => line[1]).join('\n')
+    } else {
+        return { ok: false, reason: 'fail', error: 'Unexpected response type' }
+    }
+
+    let text = raw
         .replace(/<Thoughts>[\s\S]*?<\/Thoughts>/g, '')
         .replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/g, '')
         .trim()

@@ -3963,6 +3963,39 @@ async function getInlayThumbnail(id, sourcePath, version) {
     return await build;
 }
 
+// KV asset thumbnails, named by key hash + updated_at (never stale).
+const assetThumbDir = path.join(savePath, '.asset_thumbs')
+
+function getAssetThumbPath(key, version) {
+    const digest = nodeCrypto.createHash('sha256').update(key).digest('hex')
+    return path.join(assetThumbDir, `${digest}.${String(version).replace(/[^0-9A-Za-z_-]/g, '')}.webp`)
+}
+
+async function getAssetThumbnail(key, version) {
+    const thumbPath = getAssetThumbPath(key, version);
+    const readCached = () => fs.readFile(thumbPath).catch(() => null);
+    const cached = await readCached();
+    if (cached) return cached;
+    const build = thumbnailQueue.then(async () => {
+        const fresh = await readCached();
+        if (fresh) return fresh;
+        const data = kvGet(key);
+        if (!data) return null;
+        const thumb = await generateThumbnail(Buffer.from(data));
+        const tmpPath = `${thumbPath}.${process.pid}.tmp`;
+        try {
+            await fs.mkdir(assetThumbDir, { recursive: true });
+            await fs.writeFile(tmpPath, thumb);
+            await fs.rename(tmpPath, thumbPath);
+        } finally {
+            await fs.rm(tmpPath, { force: true });
+        }
+        return thumb;
+    });
+    thumbnailQueue = build.catch(() => {});
+    return await build;
+}
+
 async function generateThumbnail(buffer) {
     const vips = await getVips()
     const img = vips.Image.thumbnailBuffer(buffer, THUMB_MAX_SIDE, {
@@ -4024,6 +4057,26 @@ app.get('/api/asset/:hexKey', sessionAuthMiddleware, async (req, res) => {
         // Fast-path 304: check updated_at BEFORE loading the blob.
         const updatedAt = kvGetUpdatedAt(key)
         if (updatedAt === null) return res.status(404).set('Cache-Control', 'no-store').end()
+
+        // `?thumb=1`: small webp preview for asset lists.
+        if (req.query.thumb && key.startsWith('assets/') && THUMB_IMAGE_EXTS.has(key.split('.').pop()?.toLowerCase())) {
+            const etag = `"thumb-${updatedAt}"`
+            if (req.headers['if-none-match'] === etag) {
+                return res.status(304).set('Cache-Control', 'public, max-age=31536000, immutable').end()
+            }
+            const thumb = await getAssetThumbnail(key, updatedAt).catch((error) => {
+                logger.warn('[Asset] thumbnail failed, serving original:', error?.message ?? error)
+                return null
+            })
+            if (thumb) {
+                res.set({
+                    'Content-Type': 'image/webp',
+                    'Cache-Control': 'public, max-age=31536000, immutable',
+                    'ETag': etag,
+                })
+                return res.send(thumb)
+            }
+        }
 
         const etag = `"${updatedAt}"`
         if (req.headers['if-none-match'] === etag) {
