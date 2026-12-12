@@ -343,14 +343,28 @@ function createAssetManifestStore(db, options = {}) {
         const safeOffset = Math.max(0, Math.trunc(Number(offset) || 0));
         const safeLimit = Math.min(500, Math.max(1, Math.trunc(Number(limit) || 100)));
         const query = String(search || '').toLocaleLowerCase();
-        const filtered = query
-            ? items.filter((item) => item[0].toLocaleLowerCase().includes(query))
-            : items;
+        if (!query) {
+            return {
+                total: items.length,
+                offset: safeOffset,
+                limit: safeLimit,
+                items: copyItems(items.slice(safeOffset, safeOffset + safeLimit)),
+            };
+        }
+        // A filtered page's rows are not at offset+i in the manifest, and
+        // remove/rename operations are positional: hand back each row's
+        // absolute index so the editor can target the right tuple.
+        const matched = [];
+        for (let i = 0; i < items.length; i++) {
+            if (items[i][0].toLocaleLowerCase().includes(query)) matched.push(i);
+        }
+        const window = matched.slice(safeOffset, safeOffset + safeLimit);
         return {
-            total: filtered.length,
+            total: matched.length,
             offset: safeOffset,
             limit: safeLimit,
-            items: copyItems(filtered.slice(safeOffset, safeOffset + safeLimit)),
+            items: copyItems(window.map((index) => items[index])),
+            indices: window,
         };
     }
 

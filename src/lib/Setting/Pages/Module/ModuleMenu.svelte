@@ -14,7 +14,8 @@
     import SettingRowLayout from "src/lib/Setting/Wrappers/SettingRowLayout.svelte";
     import type { SettingItem } from "src/ts/setting/types";
     import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
-    import { appendAssetManifestItems, editAssetManifest, forageStorage, getFileSrc, loadAssetManifestItems, recoverAssetManifestConflict, saveAsset, downloadFile } from "src/ts/globalApi.svelte";
+    import { loadAssetManifestItems, downloadFile } from "src/ts/globalApi.svelte";
+    import AdditionalAssetManager from "src/lib/SideBars/AdditionalAssetManager.svelte";
     import { alertError, notifySuccess } from "src/ts/alert";
     import { confirmDeleteAllRegex, exportRegex, importRegex } from "src/ts/process/scripts";
     import { selectMultipleFile } from "src/ts/util";
@@ -30,88 +31,9 @@
     }
 
     let { currentModule = $bindable() }: Props = $props();
-    let assetFileExtensions:string[] = $state([])
-    let assetFilePath:string[] = $state([])
-    let manifestItems:[string, string, string][] = $state([])
-    let manifestOffset = $state(0)
-    let manifestTotal = $state(0)
-    let manifestLoading = $state(false)
-    const manifestPageSize = 100
-
-    async function loadManifestPage(offset = 0) {
-        if (!currentModule.assetManifest) return
-        manifestLoading = true
-        try {
-            const page = await forageStorage.getAssetManifestPage(currentModule.assetManifest, {
-                offset,
-                limit: manifestPageSize,
-            })
-            manifestItems = page.items as [string, string, string][]
-            manifestOffset = page.offset
-            manifestTotal = page.total
-            assetFileExtensions = []
-            assetFilePath = []
-        } finally {
-            manifestLoading = false
-        }
-    }
-
-    async function openAssetsTab() {
+    function openAssetsTab() {
         if (!currentModule.assetManifest) currentModule.assets ??= []
         submenu = 5
-        if (currentModule.assetManifest) await loadManifestPage(0)
-    }
-
-    async function addManifestAsset(item: [string, string, string]) {
-        if (!currentModule.assetManifest) {
-            currentModule.assets ??= []
-            currentModule.assets.push(item)
-            currentModule.assets = currentModule.assets
-            return
-        }
-        try {
-            currentModule.assetManifest = await editAssetManifest(currentModule.assetManifest, [
-                { type: 'append', item },
-            ])
-            const lastPageOffset = Math.floor((currentModule.assetManifest.count - 1) / manifestPageSize) * manifestPageSize
-            await loadManifestPage(lastPageOffset)
-        } catch (error) {
-            if (!await recoverAssetManifestConflict(error, () => loadManifestPage(0))) throw error
-        }
-    }
-
-    async function renameManifestAsset(index: number, name: string) {
-        if (!currentModule.assetManifest) return
-        // The row on screen now; another page or a reload may replace it
-        // while the rename is in flight.
-        const row = manifestItems[index]
-        try {
-            currentModule.assetManifest = await editAssetManifest(currentModule.assetManifest, [
-                { type: 'rename', index: manifestOffset + index, name },
-            ])
-            // Rename in place: reloading the page swapped the whole table for
-            // a loading row, which threw the scroll back to the top.
-            if (row && manifestItems[index] === row) row[0] = name
-        } catch (error) {
-            if (!await recoverAssetManifestConflict(error, () => loadManifestPage(0))) throw error
-        }
-    }
-
-    async function removeManifestAsset(index: number) {
-        if (!currentModule.assetManifest) {
-            currentModule.assets?.splice(index, 1)
-            currentModule.assets = currentModule.assets
-            return
-        }
-        try {
-            currentModule.assetManifest = await editAssetManifest(currentModule.assetManifest, [
-                { type: 'remove', index: manifestOffset + index },
-            ])
-            const nextOffset = Math.min(manifestOffset, Math.max(0, Math.floor((currentModule.assetManifest.count - 1) / manifestPageSize) * manifestPageSize))
-            await loadManifestPage(nextOffset)
-        } catch (error) {
-            if (!await recoverAssetManifestConflict(error, () => loadManifestPage(0))) throw error
-        }
     }
 
     async function openCurrentAssetViewer() {
@@ -121,22 +43,6 @@
         openAssetViewer(currentModule.name, assets)
     }
 
-    $effect.pre(() => {
-        if(DBState.db.useAdditionalAssetsPreview){
-            const assets = currentModule?.assetManifest ? manifestItems : currentModule?.assets
-            if(assets){
-                for(let i = 0; i < assets.length; i++){
-                    if(assets[i].length > 2 && assets[i][2]) {
-                        assetFileExtensions[i] = assets[i][2]
-                    } else 
-                        assetFileExtensions[i] = assets[i][1].split('.').pop()
-                        getFileSrc(assets[i][1]).then((filePath) => {
-                        assetFilePath[i] = filePath
-                    })
-                }
-            }
-        }
-    });
 
     function addLorebook(){
         if(Array.isArray(currentModule.lorebook)){
@@ -357,97 +263,13 @@
         </ShButton>
     {/if}
     <div class="mb-2 flex flex-col"><SettingFieldLabel label={language.additionalAssets} helpKey="moduleAdditionalAssets" /></div>
-    <div class="w-full max-w-full border border-selected rounded-md p-2">
-        <table class="contain w-full max-w-full tabler mt-2">
-            <tbody>
-            <tr>
-                <th class="font-medium">{language.value}</th>
-                <th class="font-medium cursor-pointer w-10">
-                    <button class="hover:text-primary" onclick={async () => {
-                        const da = await selectMultipleFile(['png', 'webp', 'mp4', 'mp3', 'gif', 'jpeg', 'jpg', 'ttf', 'otf', 'css', 'webm', 'woff', 'woff2', 'svg', 'avif'])
-                        if(!da){
-                            return
-                        }
-                        const appended: [string, string, string][] = []
-                        for(const f of da){
-                            const img = f.data
-                            const name = f.name
-                            const extension = name.split('.').pop().toLowerCase()
-                            const imgp = await saveAsset(img,'', extension)
-                            if (currentModule.assetManifest) appended.push([name, imgp, extension])
-                            else await addManifestAsset([name, imgp, extension])
-                        }
-                        if (currentModule.assetManifest && appended.length > 0) {
-                            try {
-                                currentModule.assetManifest = await appendAssetManifestItems(currentModule.assetManifest, appended)
-                                const lastPageOffset = Math.floor((currentModule.assetManifest.count - 1) / manifestPageSize) * manifestPageSize
-                                await loadManifestPage(lastPageOffset)
-                            } catch (error) {
-                                if (!await recoverAssetManifestConflict(error, () => loadManifestPage(0))) throw error
-                            }
-                        }
-                    }}>
-                        <PlusIcon />
-                    </button>
-                </th>
-            </tr>
-            {#if manifestLoading}
-                <tr><td colspan="3">{language.storageLoading}</td></tr>
-            {:else if currentModule.assetManifest ? manifestTotal === 0 : (!currentModule.assets || currentModule.assets.length === 0)}
-                <tr>
-                    <td colspan="3">{language.noData}</td>
-                </tr>
-            {:else}
-                {#each (currentModule.assetManifest ? manifestItems : currentModule.assets) as assets, i}
-                    <tr>
-                        <td class="font-medium truncate">
-                            {#if assetFilePath[i] && DBState.db.useAdditionalAssetsPreview}
-                                {#if assetFileExtensions[i] === 'mp4'}
-                                <!-- svelte-ignore a11y_media_has_caption -->
-                                    <video controls class="mt-2 px-2 w-full m-1 rounded-md"><source src={assetFilePath[i]} type="video/mp4"></video>
-                                {:else if assetFileExtensions[i] === 'mp3'}
-                                    <audio controls class="mt-2 px-2 w-full h-16 m-1 rounded-md" loop><source src={assetFilePath[i]} type="audio/mpeg"></audio>
-                                {:else}
-                                    <img src={assetFilePath[i]} class="w-16 h-16 m-1 rounded-md" alt={assets[0]}/>
-                                {/if}
-                            {/if}
-                            {#if currentModule.assetManifest}
-                                <TextInput
-                                    fullwidth
-                                    marginBottom
-                                    value={assets[0]}
-                                    onchange={(event) => renameManifestAsset(i, event.currentTarget.value)}
-                                    placeholder="..."
-                                />
-                            {:else}
-                                <TextInput fullwidth marginBottom bind:value={currentModule.assets[i][0]} placeholder="..." />
-                            {/if}
-                        </td>
-                        
-                        <th class="font-medium cursor-pointer w-10">
-                            <button class="hover:text-red-400" onclick={() => removeManifestAsset(i)}>
-                                <TrashIcon />
-                            </button>
-                        </th>
-                    </tr>
-                {/each}
-            {/if}
-            </tbody>
-        </table>
-        {#if currentModule.assetManifest && manifestTotal > manifestPageSize}
-            <div class="mt-2 flex items-center justify-between gap-2">
-                <ShButton
-                    disabled={manifestOffset === 0 || manifestLoading}
-                    onclick={() => loadManifestPage(Math.max(0, manifestOffset - manifestPageSize))}
-                >←</ShButton>
-                <span>{manifestOffset + 1}–{Math.min(manifestOffset + manifestItems.length, manifestTotal)} / {manifestTotal}</span>
-                <ShButton
-                    disabled={manifestOffset + manifestPageSize >= manifestTotal || manifestLoading}
-                    onclick={() => loadManifestPage(manifestOffset + manifestPageSize)}
-                >→</ShButton>
-            </div>
-        {/if}
-    </div>
+    <AdditionalAssetManager
+        ownerKey={currentModule.id ?? currentModule.name ?? ""}
+        getManifest={() => currentModule.assetManifest}
+        setManifest={(descriptor) => { currentModule.assetManifest = descriptor }}
+        getInline={() => currentModule.assets as [string, string, string][]}
+        setInline={(items) => { currentModule.assets = items }}
+    />
 {/if}
 
 {#if submenu === 3 && (Array.isArray(currentModule.trigger))}
