@@ -43,9 +43,7 @@ export async function generatePersonaSheet(abortSignal?: AbortSignal): Promise<P
             multimodals: [{ type: 'image', base64 }],
         }],
         bias: {},
-        // Follow the user's streaming setting: some providers/proxies only
-        // answer (or only allow long multimodal replies) over a stream. A
-        // streamed reply is drained below into the same single string.
+        // Follows the streaming setting; a stream is drained below.
         useStreaming: true,
         noMultiGen: true,
     }, 'model', abortSignal)

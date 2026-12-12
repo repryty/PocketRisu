@@ -351,9 +351,7 @@ function createAssetManifestStore(db, options = {}) {
                 items: copyItems(items.slice(safeOffset, safeOffset + safeLimit)),
             };
         }
-        // A filtered page's rows are not at offset+i in the manifest, and
-        // remove/rename operations are positional: hand back each row's
-        // absolute index so the editor can target the right tuple.
+        // Edits are positional, so filtered pages carry absolute indices.
         const matched = [];
         for (let i = 0; i < items.length; i++) {
             if (items[i][0].toLocaleLowerCase().includes(query)) matched.push(i);

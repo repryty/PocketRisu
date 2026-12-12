@@ -1,30 +1,26 @@
 <script lang="ts">
-    // Additional-asset editor shared by characters and modules.
-    //
-    // Built for owners with thousands of assets: only one page of rows is
-    // rendered, previews load lazily as thumbnails, edits target absolute
-    // indices (also from a filtered search), uploads stream file by file and
-    // are committed in batches, and bulk deletes go out as a few positional
-    // requests instead of one reload per row.
+    // Additional-asset editor for characters and modules: paged, lazy
+    // previews, edits by absolute index.
     import type { Snippet } from "svelte";
     import { untrack } from "svelte";
     import { SvelteSet } from "svelte/reactivity";
-    import { PlusIcon, TrashIcon, SearchIcon, ChevronsLeftIcon, ChevronLeftIcon, ChevronRightIcon, ChevronsRightIcon, CheckSquareIcon, SquareIcon, XIcon } from "@lucide/svelte";
+    import { PlusIcon, TrashIcon, SearchIcon, ChevronsLeftIcon, ChevronLeftIcon, ChevronRightIcon, ChevronsRightIcon, CheckSquareIcon, SquareIcon, XIcon, RegexIcon, EllipsisVerticalIcon } from "@lucide/svelte";
     import { language } from "src/lang";
     import { DBState } from "src/ts/stores.svelte";
-    import { editAssetManifest, forageStorage, isAssetManifestConflict, recoverAssetManifestConflict, saveAsset } from "src/ts/globalApi.svelte";
+    import { editAssetManifest, forageStorage, isAssetManifestConflict, loadAssetManifestItems, recoverAssetManifestConflict, saveAsset } from "src/ts/globalApi.svelte";
     import type { AssetManifestDescriptor } from "src/ts/storage/nodeStorage";
-    import { alertConfirm, notifyError, notifySuccess } from "src/ts/alert";
+    import { alertConfirm, alertInput, notifyError, notifySuccess } from "src/ts/alert";
     import { selectFileByDom } from "src/ts/util";
     import {
         assetExtension,
+        buildNameMatcher,
         buildRemoveOperationChunks,
         clampOffset,
         lastPageOffset,
         manifestPageRows,
         mapWithConcurrency,
         MANIFEST_OPS_PER_REQUEST,
-        pageInlineAssets,
+        pageLocalAssets,
         removeInlineIndices,
         type AssetRow,
         type AssetTuple,
@@ -34,13 +30,11 @@
     import AssetPreview from "./AssetPreview.svelte";
 
     interface Props {
-        /** Changes whenever the edited owner changes (character / module id). */
         ownerKey: string
         getManifest: () => AssetManifestDescriptor | undefined
         setManifest: (descriptor: AssetManifestDescriptor) => void
         getInline: () => AssetTuple[] | undefined
         setInline: (items: AssetTuple[]) => void
-        /** Called after assets were removed. */
         onRemoved?: () => void
         rowActions?: Snippet<[AssetTuple]>
     }
@@ -54,26 +48,30 @@
 
     let searchText = $state('')
     let query = $state('')
+    let regexMode = $state(false)
     let offset = $state(0)
     let manifestRows: AssetRow[] = $state([])
     let manifestTotal = $state(0)
     let loading = $state(false)
     let loadError = $state('')
     let busy = $state(false)
+    let menuOpen = $state(false)
     let progress = $state<{ done: number; total: number } | null>(null)
     const selected = new SvelteSet<number>()
-    // The manifest revision the selection's indices belong to.
+    // Manifest revision the selected indices belong to.
     let selectionRevision: string | null = null
     let loadSeq = 0
     let searchTimer: ReturnType<typeof setTimeout> | undefined
 
+    const matcher = $derived(buildNameMatcher(query, regexMode))
     const usingManifest = $derived(!!getManifest())
     const inlineView = $derived.by(() => {
         if (usingManifest) return null
-        return pageInlineAssets(getInline() ?? [], query, offset, PAGE_SIZE)
+        return pageLocalAssets(getInline() ?? [], matcher, offset, PAGE_SIZE)
     })
     const rows = $derived(inlineView ? inlineView.rows : manifestRows)
     const total = $derived(inlineView ? inlineView.total : manifestTotal)
+    const allCount = $derived(usingManifest ? (getManifest()?.count ?? 0) : (getInline()?.length ?? 0))
     const shownOffset = $derived(inlineView ? inlineView.offset : offset)
     const preview = $derived(!!DBState.db.useAdditionalAssetsPreview)
     const editableRows = $derived(rows.filter((row) => row.index >= 0))
@@ -88,7 +86,6 @@
         selectionRevision = null
     }
 
-    // Owner switch: start over.
     $effect(() => {
         ownerKey
         untrack(() => {
@@ -99,40 +96,52 @@
             manifestRows = []
             manifestTotal = 0
             loadError = ''
+            menuOpen = false
             clearSelection()
         })
     })
 
-    // (Re)load the visible manifest page whenever its revision, the search or
-    // the page changes. The old rows stay on screen until the new ones arrive,
-    // so edits don't flash the list empty or reset the scroll position.
+    // Old rows stay visible until the new page arrives.
     $effect(() => {
         const manifest = getManifest()
         const id = manifest?.id
         const q = query
+        const re = regexMode
         const off = offset
         ownerKey
         if (!manifest || !id) return
-        untrack(() => void loadManifestPage(manifest, q, off))
+        untrack(() => void loadManifestPage(manifest, q, re, off))
     })
 
-    async function loadManifestPage(manifest: AssetManifestDescriptor, q: string, off: number) {
+    async function loadManifestPage(manifest: AssetManifestDescriptor, q: string, re: boolean, off: number) {
         const seq = ++loadSeq
         loading = true
         try {
-            const page = await forageStorage.getAssetManifestPage(manifest, {
-                offset: off,
-                limit: PAGE_SIZE,
-                search: q || undefined,
-            })
+            let next: { rows: AssetRow[]; total: number; offset: number }
+            if (q && re) {
+                // Regex runs locally over the (cached) full list.
+                const items = await loadAssetManifestItems(manifest) as AssetTuple[]
+                next = pageLocalAssets(items, buildNameMatcher(q, true), off, PAGE_SIZE)
+            } else {
+                const page = await forageStorage.getAssetManifestPage(manifest, {
+                    offset: off,
+                    limit: PAGE_SIZE,
+                    search: q || undefined,
+                })
+                next = {
+                    rows: manifestPageRows(page as { offset: number; items: AssetTuple[]; indices?: number[] }, !!q),
+                    total: page.total,
+                    offset: page.offset,
+                }
+            }
             if (seq !== loadSeq) return
-            if (page.items.length === 0 && page.total > 0 && off > 0) {
-                // The page vanished (rows deleted): step back to the last one.
-                offset = lastPageOffset(page.total, PAGE_SIZE)
+            if (next.rows.length === 0 && next.total > 0 && off > 0) {
+                offset = lastPageOffset(next.total, PAGE_SIZE)
                 return
             }
-            manifestRows = manifestPageRows(page as { offset: number; items: AssetTuple[]; indices?: number[] }, !!q)
-            manifestTotal = page.total
+            manifestRows = next.rows
+            manifestTotal = next.total
+            if (next.offset !== off) offset = next.offset
             loadError = ''
         } catch (error) {
             if (seq !== loadSeq) return
@@ -148,6 +157,11 @@
             query = searchText.trim()
             offset = 0
         }, 300)
+    }
+
+    function toggleRegex() {
+        regexMode = !regexMode
+        offset = 0
     }
 
     function gotoOffset(next: number) {
@@ -170,8 +184,6 @@
         for (const row of editableRows) selected.add(row.index)
     }
 
-    // A manifest edit that fails with a conflict leaves the descriptor
-    // refreshed in place; push it through so the page reloads from it.
     async function handleEditError(error: unknown) {
         const manifest = getManifest()
         if (await recoverAssetManifestConflict(error, async () => {
@@ -192,8 +204,6 @@
         try {
             for (let start = 0; start < files.length; start += UPLOAD_BATCH) {
                 const batch = files.slice(start, start + UPLOAD_BATCH)
-                // Files are read one at a time inside the workers, so only a
-                // few are ever held in memory, whatever the selection size.
                 const saved = await mapWithConcurrency(batch, UPLOAD_CONCURRENCY, async (file): Promise<AssetTuple | null> => {
                     try {
                         const data = new Uint8Array(await file.arrayBuffer())
@@ -210,16 +220,14 @@
                 })
                 const items = saved.filter((item): item is AssetTuple => !!item)
                 if (items.length === 0) continue
-                // Commit each batch: an interrupted upload keeps what finished.
+                // Commit per batch so an interrupted upload keeps what finished.
                 await appendItems(items)
                 added += items.length
             }
             if (added > 0) {
-                // Show the newly added rows.
                 query = ''
                 searchText = ''
-                const count = usingManifest ? (getManifest()?.count ?? 0) : (getInline()?.length ?? 0)
-                offset = lastPageOffset(count, PAGE_SIZE)
+                offset = lastPageOffset(allCount, PAGE_SIZE)
             }
             if (failed > 0) notifyError(language.assetUploadFailed.replace('{n}', String(failed)))
         } catch (error) {
@@ -243,20 +251,18 @@
             try {
                 setManifest(await editAssetManifest(getManifest()!, ops))
             } catch (error) {
-                // A conflicting append changed nothing and appending never
-                // shifts other rows, so retrying on the refreshed revision is
-                // safe (unlike remove/rename).
+                // A rejected append changed nothing, so retrying is safe.
                 if (!isAssetManifestConflict(error)) throw error
                 clearSelection()
                 setManifest(await editAssetManifest({ ...getManifest()! }, ops))
             }
-            // Appends keep every existing index, so a selection stays valid.
+            // Appends don't shift indices; the selection stays valid.
             if (sameRevision && selected.size > 0) selectionRevision = getManifest()!.id
         }
     }
 
     async function removeIndices(indices: number[]) {
-        if (busy || indices.length === 0) return
+        if (busy || indices.length === 0) return false
         busy = true
         try {
             if (!getManifest()) {
@@ -271,8 +277,10 @@
             }
             clearSelection()
             onRemoved?.()
+            return true
         } catch (error) {
             await handleEditError(error)
+            return false
         } finally {
             busy = false
             progress = null
@@ -282,15 +290,25 @@
     async function removeSelected() {
         if (selected.size === 0) return
         if (selectionRevision !== currentRevision()) {
-            // The list changed under the selection (e.g. edited elsewhere).
             clearSelection()
             notifyError(language.errors.assetManifestConflictTitle, { description: language.errors.assetManifestConflictDesc })
             return
         }
         const count = selected.size
         if (!await alertConfirm(language.assetDeleteSelectedConfirm.replace('{n}', String(count)))) return
-        await removeIndices([...selected])
-        notifySuccess(language.assetDeleted.replace('{n}', String(count)))
+        if (await removeIndices([...selected])) notifySuccess(language.assetDeleted.replace('{n}', String(count)))
+    }
+
+    async function removeAll() {
+        menuOpen = false
+        const count = allCount
+        if (count === 0 || busy) return
+        const typed = await alertInput(language.assetDeleteAllConfirm.replace(/\{n\}/g, String(count)))
+        if (typed?.trim() !== String(count)) return
+        // Recheck: the list may have changed while the prompt was open.
+        if (allCount !== count) return
+        const indices = Array.from({ length: count }, (_, i) => i)
+        if (await removeIndices(indices)) notifySuccess(language.assetDeleted.replace('{n}', String(count)))
     }
 
     async function removeRow(row: AssetRow) {
@@ -325,18 +343,32 @@
     <div class="flex items-center gap-2">
         <div class="relative flex-1 min-w-0">
             <ShInput
-                className="w-full pl-9"
+                className={`w-full pl-9 pr-10 ${regexMode ? 'font-mono' : ''} ${matcher.error ? 'border-draculared' : ''}`}
                 autocomplete="off"
-                placeholder={language.assetSearchPlaceholder}
+                placeholder={regexMode ? language.assetRegexPlaceholder : language.assetSearchPlaceholder}
                 bind:value={searchText}
                 oninput={onSearchInput}
             />
             <SearchIcon size={16} class="absolute left-3 top-1/2 -translate-y-1/2 text-textcolor2 pointer-events-none" />
+            <button
+                type="button"
+                class="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-sm hover:text-textcolor"
+                class:text-primary={regexMode}
+                class:text-textcolor2={!regexMode}
+                title={language.assetRegex}
+                aria-pressed={regexMode}
+                onclick={toggleRegex}
+            >
+                <RegexIcon size={16} />
+            </button>
         </div>
         <ShButton size="icon" variant="outline" disabled={busy} onclick={addFiles}>
             <PlusIcon />
         </ShButton>
     </div>
+    {#if matcher.error}
+        <div class="text-draculared text-xs break-all">{matcher.error}</div>
+    {/if}
 
     <div class="flex items-center gap-2 flex-wrap text-sm text-textcolor2">
         <button type="button" class="flex items-center gap-1 hover:text-textcolor disabled:opacity-50" disabled={editableRows.length === 0 || busy} onclick={togglePage}>
@@ -348,10 +380,23 @@
                 <TrashIcon size={14} />
                 {language.assetDeleteSelected.replace('{n}', String(selected.size))}
             </ShButton>
-            <button type="button" class="hover:text-textcolor" title="Clear" onclick={clearSelection}><XIcon size={16} /></button>
+            <button type="button" class="hover:text-textcolor" onclick={clearSelection}><XIcon size={16} /></button>
         {/if}
         <span class="ml-auto">{total}</span>
         {#if loading}<div class="loadmove mx-1"></div>{/if}
+        <div class="relative">
+            <button type="button" class="p-1 hover:text-textcolor disabled:opacity-50" disabled={busy} onclick={() => menuOpen = !menuOpen}>
+                <EllipsisVerticalIcon size={16} />
+            </button>
+            {#if menuOpen}
+                <button type="button" class="fixed inset-0 z-10 cursor-default" aria-label="close" onclick={() => menuOpen = false}></button>
+                <div class="absolute right-0 top-full mt-1 z-20 min-w-40 rounded-md border border-darkborderc bg-darkbg shadow-lg p-1">
+                    <button type="button" class="w-full text-left px-3 py-2 rounded-sm text-draculared hover:bg-draculared/10 disabled:opacity-50" disabled={allCount === 0} onclick={removeAll}>
+                        {language.assetDeleteAll}
+                    </button>
+                </div>
+            {/if}
+        </div>
     </div>
 
     {#if progress}

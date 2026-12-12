@@ -5,8 +5,10 @@ import {
     lastPageOffset,
     manifestPageRows,
     mapWithConcurrency,
-    pageInlineAssets,
+    buildNameMatcher,
+    pageLocalAssets,
     removeInlineIndices,
+    toThumbnailSrc,
     type AssetTuple,
 } from './assetManagerOps'
 
@@ -39,11 +41,26 @@ describe('assetManagerOps', () => {
 
     it('pages a filtered inline list with absolute indices', () => {
         const items = [t('cat'), t('dog'), t('Cat2'), t('bird'), t('catfish')]
-        const page = pageInlineAssets(items, 'cat', 1, 2)
+        const page = pageLocalAssets(items, buildNameMatcher('cat'), 1, 2)
         expect(page.total).toBe(3)
         expect(page.rows.map((r) => r.index)).toEqual([2, 4])
         // Offset past the end snaps to the last page.
-        expect(pageInlineAssets(items, '', 99, 2).offset).toBe(4)
+        expect(pageLocalAssets(items, buildNameMatcher(''), 99, 2).offset).toBe(4)
+    })
+
+    it('matches names by regex', () => {
+        const items = [t('smile_01.png'), t('angry_02.png'), t('bgm.mp3'), t('SMILE_10.webp')]
+        const page = pageLocalAssets(items, buildNameMatcher('^smile_\\d+\\.(png|webp)$', true), 0, 50)
+        expect(page.rows.map((r) => r.index)).toEqual([0, 3])
+        const bad = buildNameMatcher('(', true)
+        expect(bad.error).toBeTruthy()
+        expect(bad.match('anything')).toBe(false)
+    })
+
+    it('builds thumbnail URLs only for server images', () => {
+        expect(toThumbnailSrc('/api/asset/abcd', 'PNG')).toBe('/api/asset/abcd?thumb=1')
+        expect(toThumbnailSrc('/api/asset/abcd', 'svg')).toBe('/api/asset/abcd')
+        expect(toThumbnailSrc('data:image/png;base64,xx', 'png')).toBe('data:image/png;base64,xx')
     })
 
     it('maps manifest page rows', () => {

@@ -76,8 +76,6 @@ describe('asset manifest store', () => {
                 ['Alpha.PNG', 'assets/a.png', 'png'],
                 ['alphabet.gif', 'assets/c.gif', 'gif'],
             ],
-            // Absolute positions, so positional edits from a filtered page
-            // hit the right tuple.
             indices: [0, 2],
         })
         expect(store.getPage(descriptor.id, { search: 'alpha', offset: 1, limit: 1 })).toMatchObject({

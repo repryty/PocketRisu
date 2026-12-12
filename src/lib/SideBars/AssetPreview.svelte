@@ -1,10 +1,9 @@
 <script lang="ts">
-    // Thumbnail cell for the additional-asset manager. Nothing is fetched until
-    // the row scrolls near the viewport; images use the server's small webp
-    // thumbnail, and audio/video only load once the user asks to play them.
+    // Lazy preview cell: thumbnails for images, audio/video load on click.
     import { onDestroy } from "svelte";
     import { FileIcon, PlayIcon } from "@lucide/svelte";
     import { getFileSrc } from "src/ts/globalApi.svelte";
+    import { toThumbnailSrc } from "src/ts/assetManagerOps";
 
     interface Props {
         path: string
@@ -14,8 +13,7 @@
 
     let { path, ext, name }: Props = $props()
 
-    const THUMB_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp'])
-    const IMAGE_EXTS = new Set([...THUMB_EXTS, 'avif', 'svg'])
+    const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg'])
     const VIDEO_EXTS = new Set(['mp4', 'webm'])
     const AUDIO_EXTS = new Set(['mp3', 'ogg', 'wav'])
 
@@ -47,7 +45,6 @@
         return () => { observer?.disconnect(); observer = null }
     })
 
-    // Resolve the URL only for what is actually shown.
     $effect(() => {
         const p = path
         const want = (kind === 'image' && visible) || playing
@@ -56,8 +53,7 @@
         failed = false
         getFileSrc(p).then((url) => {
             if (cancelled || !url) return
-            const isNode = !!(globalThis as any).__NODE__
-            src = kind === 'image' && isNode && THUMB_EXTS.has(ext) ? `${url}?thumb=1` : url
+            src = kind === 'image' ? toThumbnailSrc(url, ext) : url
         }).catch(() => { if (!cancelled) failed = true })
         return () => { cancelled = true }
     })

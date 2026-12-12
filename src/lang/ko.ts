@@ -1806,6 +1806,10 @@ export const languageKorean = {
   assetWorking: "처리 중... {done}/{total}",
   assetUploadFailed: "{n}개 파일 업로드에 실패했습니다.",
   assetNoSearchResult: "검색 결과가 없습니다",
+  assetRegex: "정규식 검색",
+  assetRegexPlaceholder: "정규식 (예: ^smile_\\d+)",
+  assetDeleteAll: "모든 에셋 삭제",
+  assetDeleteAllConfirm: "에셋 {n}개를 전부 삭제합니다. 되돌릴 수 없습니다. 확인하려면 {n}을(를) 입력하세요.",
   mcpAccessPrompt:
     '{{tool}}이(가) "{{action}}"을(를) 시도하고 있습니다. 허용하시겠습니까?',
   rememberToolUsage: "도구 사용 기억하기",

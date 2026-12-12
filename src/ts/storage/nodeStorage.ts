@@ -335,7 +335,7 @@ export interface AssetManifestPage {
     offset: number
     limit: number
     items: AssetManifestTuple[]
-    /** Absolute manifest index of each row; present on searched pages. */
+    /** Absolute index per row (searched pages). */
     indices?: number[]
 }
 
@@ -1019,8 +1019,7 @@ export class NodeStorage{
         if (options.limit != null) params.set('limit', String(options.limit))
         if (options.search) {
             params.set('search', options.search)
-            // Searched pages gained `indices`; keep them apart from search
-            // responses an older server/client pair left in the HTTP cache.
+            // Page shape with `indices`; avoids stale HTTP-cached responses.
             params.set('pv', '2')
         }
         // The server caches pages as immutable (content-addressed ids); the

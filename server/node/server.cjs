@@ -3963,8 +3963,7 @@ async function getInlayThumbnail(id, sourcePath, version) {
     return await build;
 }
 
-// Thumbnails of KV assets (assets/*). Named after the key hash and the row's
-// updated_at, so a cache hit is never stale for the current content.
+// KV asset thumbnails, named by key hash + updated_at (never stale).
 const assetThumbDir = path.join(savePath, '.asset_thumbs')
 
 function getAssetThumbPath(key, version) {
@@ -4059,8 +4058,7 @@ app.get('/api/asset/:hexKey', sessionAuthMiddleware, async (req, res) => {
         const updatedAt = kvGetUpdatedAt(key)
         if (updatedAt === null) return res.status(404).set('Cache-Control', 'no-store').end()
 
-        // `?thumb=1`: small webp preview for asset lists (additional assets
-        // with thousands of rows would otherwise pull every original).
+        // `?thumb=1`: small webp preview for asset lists.
         if (req.query.thumb && key.startsWith('assets/') && THUMB_IMAGE_EXTS.has(key.split('.').pop()?.toLowerCase())) {
             const etag = `"thumb-${updatedAt}"`
             if (req.headers['if-none-match'] === etag) {
