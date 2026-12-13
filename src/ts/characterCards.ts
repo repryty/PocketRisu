@@ -1011,6 +1011,7 @@ async function importCharacterCardSpec<T extends boolean = false>(card:Character
         moduleNamespace: data?.extensions?.risuai?.moduleNamespace,
         hideChatIcon: data?.extensions?.risuai?.hideChatIcon ?? false,
         onboarding: normalizeOnboarding(data?.extensions?.risuai?.onboarding),
+        sheetSuite: data?.extensions?.risuai?.sheetSuite ?? undefined,
     }
 
     if(card.spec === 'chara_card_v3'){
@@ -1646,7 +1647,8 @@ export function createBaseV3(char:character){
                     toggles: char.customModuleToggle ?? '',
                     moduleNamespace: char.moduleNamespace,
                     hideChatIcon: char.hideChatIcon ?? false,
-                    onboarding: char.onboarding
+                    onboarding: char.onboarding,
+                    sheetSuite: char.sheetSuite
                 },
                 depth_prompt: char.depth_prompt
             },

@@ -38,6 +38,7 @@ import ShButton from "../UI/GUI/ShButton.svelte";
     import { exportCharacterPackage, importPackageToCharacter } from "src/ts/characterPackage";
     import { confirmDeleteAllRegex, exportRegex, importRegex } from "src/ts/process/scripts";
     import SliderInput from "../UI/GUI/SliderInput.svelte";
+    import SheetPreviewModal from "../Suite/SheetPreviewModal.svelte";
 
     let iconRemoveMode = $state(false)
     let pkgIncludeCharacter = $state(true)
@@ -45,6 +46,7 @@ import ShButton from "../UI/GUI/ShButton.svelte";
     let pkgIncludePersona = $state(true)
     let pkgIncludeInlays = $state(false)
     let viewSubMenu = $state(0)
+    let sheetPreviewOpen = $state(false)
     let emos:[string, string][] = $state([])
     // Undefined while no character is selected (id -1) or right after deletion —
     // the mobile shell keeps this component mounted in that state, so every
@@ -318,6 +320,38 @@ import ShButton from "../UI/GUI/ShButton.svelte";
         <span class="text-textcolor">{language.description} <Help key="charDesc"/></span>
         <TextAreaInput highlight margin="both" autocomplete="off" bind:value={(DBState.db.characters[$selectedCharID] as character).desc}></TextAreaInput>
         <span class="text-textcolor2 mb-6 text-sm">{tokens.desc} {language.tokens}</span>
+        {#if currentCharacter.type === 'character'}
+            {@const ch = currentCharacter as character}
+            <div class="border border-darkborderc rounded-md p-3 mb-6 flex flex-col gap-2">
+                <span class="text-textcolor font-semibold">{language.sheetSuite}</span>
+                <CheckInput
+                    check={ch.sheetSuite?.stripBlank ?? false}
+                    onChange={(v) => { ch.sheetSuite = { emptyMarkers: '', ...(ch.sheetSuite ?? {}), stripBlank: v } }}
+                    name={language.sheetSuiteStripBlank}
+                />
+                <span class="text-textcolor2 text-sm">{language.sheetSuiteStripBlankDesc}</span>
+                {#if ch.sheetSuite?.stripBlank}
+                    <CheckInput
+                        check={ch.sheetSuite?.hintAsEmpty ?? true}
+                        onChange={(v) => { ch.sheetSuite = { ...(ch.sheetSuite ?? {}), hintAsEmpty: v } }}
+                        name={language.sheetSuiteHintAsEmpty}
+                    />
+                    <span class="text-textcolor text-sm mt-1">{language.sheetSuiteEmptyMarkers}</span>
+                    <TextAreaInput
+                        autocomplete="off"
+                        placeholder={"N/A\nXXX"}
+                        height="20"
+                        bind:value={(DBState.db.characters[$selectedCharID] as character).sheetSuite.emptyMarkers}
+                    />
+                {/if}
+                <ShButton className="w-full mt-1" onclick={() => { sheetPreviewOpen = true }}>
+                    <span>{language.sheetSuitePreview}</span>
+                </ShButton>
+            </div>
+            {#if sheetPreviewOpen}
+                <SheetPreviewModal char={ch} onClose={() => { sheetPreviewOpen = false }} />
+            {/if}
+        {/if}
         <span class="text-textcolor">{language.firstMessage} <Help key="charFirstMessage"/></span>
         <TextAreaInput highlight margin="both" autocomplete="off" bind:value={DBState.db.characters[$selectedCharID].firstMessage}></TextAreaInput>
         <span class="text-textcolor2 mb-6 text-sm">{tokens.firstMsg} {language.tokens}</span>

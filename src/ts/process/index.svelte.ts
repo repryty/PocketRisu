@@ -7,6 +7,7 @@ import { language } from "../../lang";
 import { alertError, notifyError } from "../alert";
 import { parseChatML } from "../parser/chatML";
 import { loadLoreBookV3Prompt } from "./lorebook.svelte";
+import { sheetOptionsFor, stripBlankFields } from "../suite/sheet";
 import { findCharacterbyId, getAuthorNoteDefaultText, getPersonaPrompt, getUserName, isLastCharPunctuation, trimUntilPunctuation, parseToggleSyntax, prebuiltAssetCommand } from "../util";
 import { requestChatData } from "./request/request";
 import { stableDiff } from "./stableDiff";
@@ -536,6 +537,11 @@ async function runSendChat(chatProcessIndex = -1,arg:{
         })
     }
 
+    // Sheet Suite: drop blank `label:` lines from the description and lorebook
+    // entries after CBS has run, so empty variables count as blank too.
+    const sheetOpts = sheetOptionsFor(currentChar)
+    const sheetStrip = (text:string) => sheetOpts ? stripBlankFields(text, sheetOpts) : text
+
     {
         let description = risuChatParser((DBState.db.promptPreprocess ? DBState.db.descriptionPrefix: '') + currentChar.desc, {chara: currentChar})
 
@@ -551,6 +557,10 @@ async function runSendChat(chatProcessIndex = -1,arg:{
 
         if(currentChar.scenario){
             description += risuChatParser("\n\nCircumstances and context of the dialogue: " + currentChar.scenario, {chara: currentChar})
+        }
+
+        if(sheetOpts){
+            description = stripBlankFields(description, sheetOpts)
         }
 
         baseDescriptionPrompt = {
@@ -600,7 +610,7 @@ async function runSendChat(chatProcessIndex = -1,arg:{
     for(const lorebook of normalActives){
         unformated.lorebook.push({
             role: lorebook.role,
-            content: risuChatParser(resolvePosition(lorebook.prompt), {chara: currentChar})
+            content: sheetStrip(risuChatParser(resolvePosition(lorebook.prompt), {chara: currentChar}))
         })
     }
 
@@ -611,7 +621,7 @@ async function runSendChat(chatProcessIndex = -1,arg:{
     for(const lorebook of descActives){
         const c = {
             role: lorebook.role,
-            content: risuChatParser(resolvePosition(lorebook.prompt), {chara: currentChar})
+            content: sheetStrip(risuChatParser(resolvePosition(lorebook.prompt), {chara: currentChar}))
         }
         if(lorebook.pos === 'before_desc'){
             beforeDescriptionPrompts.unshift(c)
@@ -652,7 +662,7 @@ async function runSendChat(chatProcessIndex = -1,arg:{
     for(const lorebook of postEverythingLorebooks){
         unformated.postEverything.push({
             role: lorebook.role,
-            content: risuChatParser(resolvePosition(lorebook.prompt), {chara: currentChar})
+            content: sheetStrip(risuChatParser(resolvePosition(lorebook.prompt), {chara: currentChar}))
         })
     }
 
@@ -673,7 +683,7 @@ async function runSendChat(chatProcessIndex = -1,arg:{
     for(const lorebook of postEverythingAssistantLorebooks){
         unformated.postEverything.push({
             role: lorebook.role,
-            content: risuChatParser(resolvePosition(lorebook.prompt), {chara: currentChar})
+            content: sheetStrip(risuChatParser(resolvePosition(lorebook.prompt), {chara: currentChar}))
         })
     }
 
@@ -1130,7 +1140,7 @@ async function runSendChat(chatProcessIndex = -1,arg:{
     for(const depthPrompt of depthPrompts){
         const chat:OpenAIChat = {
             role: depthPrompt.role,
-            content: risuChatParser(resolvePosition(depthPrompt.prompt), {chara: currentChar})
+            content: sheetStrip(risuChatParser(resolvePosition(depthPrompt.prompt), {chara: currentChar}))
         }
         currentTokens += await tokenizer.tokenizeChat(chat)
     }
@@ -1215,7 +1225,7 @@ async function runSendChat(chatProcessIndex = -1,arg:{
     for(const depthPrompt of depthPrompts){
         const chat:OpenAIChat = {
             role: depthPrompt.role,
-            content: risuChatParser(resolvePosition(depthPrompt.prompt), {chara: currentChar})
+            content: sheetStrip(risuChatParser(resolvePosition(depthPrompt.prompt), {chara: currentChar}))
         }
         const depth = depthPrompt.pos === 'depth' ? (depthPrompt.depth) : (unformated.chats.length - depthPrompt.depth)
         unformated.chats.splice(depth,0,chat)

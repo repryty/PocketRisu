@@ -1797,6 +1797,15 @@ export interface ArchivedCharacterStub{
     chatIds: string[]
 }
 
+export interface SheetSuiteSettings{
+    /** Drop blank `label:` lines from the description and lorebook entries at send time. */
+    stripBlank?:boolean
+    /** Treat a value that is only a parenthesised hint as blank. Default true. */
+    hintAsEmpty?:boolean
+    /** Extra blank markers for this bot, one per line. */
+    emptyMarkers?:string
+}
+
 export interface character{
     type?:"character"
     name:string
@@ -1944,6 +1953,7 @@ export interface character{
     onboarding?:CharacterOnboarding
     lowLevelAccess?:boolean
     hideChatIcon?:boolean
+    sheetSuite?:SheetSuiteSettings
     lastInteraction?:number
     translatorNote?:string
     doNotChangeSeperateModels?:boolean
