@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { analyzeSheet, isBlankValue, stripBlankFields } from './sheet'
+import { analyzeSheet, findUnfilled, isBlankValue, stripBlankFields } from './sheet'
 
 const s = (t: string) => stripBlankFields(t)
 
@@ -68,6 +68,14 @@ describe('multi-line and groups', () => {
         const t = '이름: 리나\n- 외형:\n  - 키:\n  - 눈: ?\n성격: 밝음'
         expect(s(t)).toBe('이름: 리나\n성격: 밝음')
     })
+    test('list items under a plain label are its children', () => {
+        expect(s('[규칙]\n- 통금: 22:00\n- 외출:\n[소문] ???')).toBe('[규칙]\n- 통금: 22:00')
+        expect(s('외형:\n- 키:\n- 눈:\n성격: 밝음')).toBe('성격: 밝음')
+        expect(s('취미:\n- 독서\n- 낚시')).toBe('취미:\n- 독서\n- 낚시')
+    })
+    test('list items next to a list label are siblings', () => {
+        expect(s('- 외형:\n- 키: 160\n- 눈:')).toBe('- 키: 160')
+    })
     test('unindented siblings: only the blank head goes', () => {
         const t = '외형:\n키: 160\n눈:'
         expect(s(t)).toBe('키: 160')
@@ -131,4 +139,22 @@ describe('full template', () => {
 test('text without blanks is returned as is', () => {
     const t = '이름: 리나\n\n\n나이: 17\n'
     expect(s(t)).toBe(t)
+})
+
+describe('findUnfilled', () => {
+    test('paths from headings, tags and groups', () => {
+        const t = '## 리나\n나이: 17\n### 외형\n체형: (키, 몸매)\n얼굴:\n<배경>\n소속:\n</배경>\n[규칙]\n- 외출:\n- 통금: 22:00'
+        expect(findUnfilled(t)).toEqual([
+            { line: 3, label: '체형', value: '(키, 몸매)', path: ['리나', '외형'] },
+            { line: 4, label: '얼굴', value: '', path: ['리나', '외형'] },
+            { line: 6, label: '소속', value: '', path: ['리나', '외형', '배경'] },
+            { line: 9, label: '외출', value: '', path: ['리나', '외형', '규칙'] },
+        ])
+    })
+    test('group heads are not listed, only their fields', () => {
+        expect(findUnfilled('외형:\n- 키:\n- 눈:').map(f => f.label)).toEqual(['키', '눈'])
+    })
+    test('multi-line values are filled', () => {
+        expect(findUnfilled('과거:\n어릴 적 마을이 불탔다.')).toEqual([])
+    })
 })

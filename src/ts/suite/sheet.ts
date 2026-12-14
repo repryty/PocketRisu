@@ -47,6 +47,10 @@ export interface SheetLine {
     removed: boolean
     /** A label that is an unfilled field (a blank value with nothing under it). Used by the blank tracker. */
     unfilled: boolean
+    /** Starts with a list marker: `- `, `* `, `+ `, `• `, `1. `. */
+    listItem: boolean
+    /** Index of the group head label this line belongs to, if any. */
+    parent?: number
 }
 
 export interface SheetResult {
@@ -106,6 +110,7 @@ function isParenOnly(v: string): boolean {
 }
 
 const LIST_PREFIX = String.raw`(?:(?:[-*+•]|\d+[.)])\s+)?`
+const LIST_ITEM_RE = /^\s*(?:[-*+•]|\d+[.)])\s+/
 
 // **label:** value   /   **label**: value
 const BOLD_RE = new RegExp(String.raw`^\s*${LIST_PREFIX}\*\*([^*]+?)\s*[:：]\s*\*\*(.*)$|^\s*${LIST_PREFIX}\*\*([^*]+?)\*\*\s*[:：](.*)$`)
@@ -170,7 +175,7 @@ export function classifySheetLines(text: string, opts: SheetOptions = {}): Sheet
 
     for (let i = 0; i < raw.length; i++) {
         const t = raw[i]
-        const base: SheetLine = { index: i, text: t, kind: 'content', indent: measureIndent(t), removed: false, unfilled: false }
+        const base: SheetLine = { index: i, text: t, kind: 'content', indent: measureIndent(t), removed: false, unfilled: false, listItem: LIST_ITEM_RE.test(t) }
         if (FENCE_RE.test(t)) {
             inFence = !inFence
             base.kind = 'code'
@@ -261,14 +266,17 @@ function decide(lines: SheetLine[]): void {
         }
         if (l.kind === 'tagOpen') return l.closeIndex!
         if (l.kind === 'label' && l.blankValue) {
-            // Children: following lines indented deeper than the label.
+            // Children: following lines indented deeper than the label, and,
+            // under a label that is not itself a list item, the list items
+            // right below it (`[규칙]` then `- 통금: 22:00`).
             let j = i + 1
             let lastChild = i
             for (; j < n; j++) {
                 const o = lines[j]
                 if (o.kind === 'blank') continue
-                if (o.kind === 'heading' || o.kind === 'tagClose') break
+                if (o.kind === 'heading' || o.kind === 'tagClose' || o.kind === 'tagOpen') break
                 if (o.indent > l.indent) { lastChild = j; continue }
+                if (!l.listItem && o.listItem && o.indent >= l.indent) { lastChild = j; continue }
                 break
             }
             return lastChild + 1
@@ -297,6 +305,7 @@ function decide(lines: SheetLine[]): void {
         if (l.kind === 'label' && l.blankValue) {
             const end = scopeEnd(i)
             if (end > i + 1) {
+                for (let j = i + 1; j < end; j++) lines[j].parent ??= i
                 // A group head: drop only if every child was dropped.
                 let allGone = true
                 for (let j = i + 1; j < end; j++) {
@@ -306,7 +315,6 @@ function decide(lines: SheetLine[]): void {
                 }
                 if (allGone) {
                     l.removed = true
-                    l.unfilled = true
                     for (let j = i + 1; j < end; j++) lines[j].removed = true
                 }
                 continue
@@ -367,4 +375,42 @@ export function sheetOptionsFor(char: { type?: string, sheetSuite?: { stripBlank
         hintAsEmpty: char.sheetSuite.hintAsEmpty ?? true,
         extraEmptyMarkers: (char.sheetSuite.emptyMarkers ?? '').split('\n').map(v => v.trim()).filter(Boolean),
     }
+}
+
+export interface UnfilledField {
+    /** 0-based line in the source text. */
+    line: number
+    label: string
+    /** The placeholder value, e.g. `???` or `(눈 모양)`; empty when nothing was written. */
+    value: string
+    /** Headings, tags and group labels above the field, outermost first. */
+    path: string[]
+}
+
+/** Every unfilled field in a text, for the blank tracker. Independent of the send-time toggle. */
+export function findUnfilled(text: string, opts: SheetOptions = {}): UnfilledField[] {
+    if (!text) return []
+    const { lines } = analyzeSheet(text, opts)
+    const out: UnfilledField[] = []
+    const headings: { level: number, title: string }[] = []
+    const tags: string[] = []
+    for (const l of lines) {
+        if (l.kind === 'heading') {
+            while (headings.length && headings[headings.length - 1].level >= l.level!) headings.pop()
+            headings.push({ level: l.level!, title: l.label! })
+            continue
+        }
+        if (l.kind === 'tagOpen') { tags.push(l.label!); continue }
+        if (l.kind === 'tagClose') { tags.pop(); continue }
+        if (!l.unfilled) continue
+        const groups: string[] = []
+        for (let p = l.parent; p !== undefined; p = lines[p].parent) groups.unshift(lines[p].label!)
+        out.push({
+            line: l.index,
+            label: l.label!,
+            value: l.value ?? '',
+            path: [...headings.map(h => h.title), ...tags, ...groups],
+        })
+    }
+    return out
 }
