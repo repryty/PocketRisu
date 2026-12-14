@@ -343,6 +343,12 @@ async function handleProxy2(req, res, opts) {
         headObj['cache-control'] = 'private, no-store'
         res.header(headObj)
         res.status(response.status)
+        // fetch gives a null body for 204, 205 and 304; there is nothing to pipe
+        if (!response.body) {
+            res.end()
+            emit('info', 'done (no body)')
+            return
+        }
         emit('info', `streaming status=${response.status}`)
         await pipeline(response.body, res)
         emit('info', 'done')
