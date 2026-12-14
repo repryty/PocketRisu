@@ -88,7 +88,7 @@ Rules:
 - Follow the existing format (label: value, headings, list markers).
 - Leave unrelated lines alone. Do not make edits that only polish wording.
 - If a new person or place not in the sheets has become important in the chat, you may propose a new lorebook entry.
-- Write in the same language as the sheet.
+- Write in Korean.
 - If there is nothing to add, output an empty array.
 
 Output a single JSON array only, with no explanation or code fences. Each item is one of:

@@ -36,7 +36,7 @@ Rules:
 - Make the candidates clearly different from each other. Avoid common, predictable choices.
 - Write only the value, with no label or explanation. Match the length and tone of the other values in the sheet.
 - If a blank has a hint in parentheses, follow it.
-- Write in the same language as the sheet.
+- Write in Korean.
 
 Output a single JSON object only. Keys are line numbers, values are arrays of candidate strings:
 {"12":["candidate 1","candidate 2","candidate 3"],"15":[...]}`
