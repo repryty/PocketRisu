@@ -494,7 +494,7 @@ import { isMobile } from 'src/ts/platform'
         return null
     }
 
-    async function reroll() {
+    async function reroll(steer?: string) {
         if($doingChat) return
         const lastMsg = getLastCharMsg()
         if (!lastMsg) return
@@ -539,7 +539,7 @@ import { isMobile } from 'src/ts/platform'
             if(!msg) return
         }
         DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage].message = cha
-        const generated = await sendChatMain()
+        const generated = await sendChatMain(false, steer)
 
         const target = DBState.db.characters.find((c) => c.chaId === charId)?.chats.find((c) => c.id === chatId)
         // Gone, or reloaded as an unloaded placeholder: nothing safe to write.
@@ -635,7 +635,7 @@ import { isMobile } from 'src/ts/platform'
     // switch because currentChatGenKey reads the selected char/chatPage.
     let currentChatGenerating = $derived($generationStates.has(currentChatGenKey()))
 
-    async function sendChatMain(continued:boolean = false) {
+    async function sendChatMain(continued:boolean = false, steer?:string) {
 
         messageInput = ''
         const genKey = currentChatGenKey()
@@ -652,7 +652,8 @@ import { isMobile } from 'src/ts/platform'
         try {
             generated = await sendChat(-1, {
                 signal:abortController.signal,
-                continue:continued
+                continue:continued,
+                steer,
             })
         } catch (error) {
             console.error(error)

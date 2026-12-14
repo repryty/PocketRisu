@@ -7,6 +7,7 @@ import { language } from "../../lang";
 import { alertError, notifyError } from "../alert";
 import { parseChatML } from "../parser/chatML";
 import { loadLoreBookV3Prompt } from "./lorebook.svelte";
+import { steeringPrompt } from '../suite/steer'
 import { sheetOptionsFor, stripBlankFields } from "../suite/sheet";
 import { findCharacterbyId, getAuthorNoteDefaultText, getPersonaPrompt, getUserName, isLastCharPunctuation, trimUntilPunctuation, parseToggleSyntax, prebuiltAssetCommand } from "../util";
 import { requestChatData } from "./request/request";
@@ -136,6 +137,8 @@ async function runSendChat(chatProcessIndex = -1,arg:{
     preview?:boolean
     previewPrompt?:boolean
     responseStartedAt?:number
+    /** Sheet Suite steering reroll: a one-off direction for this response only. */
+    steer?:string
 } = {}):Promise<boolean> {
 
     chatProcessStage.set(0)
@@ -664,6 +667,12 @@ async function runSendChat(chatProcessIndex = -1,arg:{
             role: lorebook.role,
             content: sheetStrip(risuChatParser(resolvePosition(lorebook.prompt), {chara: currentChar}))
         })
+    }
+
+    // Steering reroll: after everything but an assistant prefill.
+    const steerChat = steeringPrompt(arg.steer)
+    if(steerChat){
+        unformated.postEverything.push(steerChat)
     }
 
     //Since assistant needs to be prefill, we need to add assistant lorebooks after user/system lorebooks
