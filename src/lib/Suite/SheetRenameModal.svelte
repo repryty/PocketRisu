@@ -66,16 +66,34 @@
     const original = (n: GeneratedName) => (withSurname ? n.name : n.given)
 
     // ── Plan ──
-    const messages = $derived(char.chats?.[char.chatPage]?.message ?? null)
-    const plan = $derived.by(() => {
-        const set = new Set<RenameScope>((Object.keys(scopes) as RenameScope[]).filter((k) => scopes[k]))
-        return planRename(char, messages, keyword.trim(), name.trim(), set)
+    // Planning walks every field (and every chat swipe), so it follows the inputs after a short pause.
+    let qKeyword = $state(untrack(() => keyword.trim()))
+    let qName = $state('')
+    $effect(() => {
+        const k = keyword.trim(), n = name.trim()
+        if (k === untrack(() => qKeyword) && n === untrack(() => qName)) return
+        const timer = setTimeout(() => { qKeyword = k; qName = n }, 200)
+        return () => clearTimeout(timer)
     })
+    const settled = $derived(qKeyword === keyword.trim() && qName === name.trim())
+    const messages = $derived(char.chats?.[char.chatPage]?.message ?? null)
+    // One pass over every scope that is cheap to scan; the chat only when it is checked.
+    // Without a new name yet, a placeholder still counts the matches per scope.
+    const fullPlan = $derived.by(() => {
+        const set = new Set<RenameScope>(['bot', 'lore'])
+        if (scopes.chat) set.add('chat')
+        return planRename(char, messages, qKeyword, qName || '\u0000', set)
+    })
+    const plan = $derived(qName ? fullPlan.filter((c) => scopes[c.scope]) : [])
     const total = $derived(plan.reduce((a, c) => a + c.count, 0))
-    const countFor = (scope: RenameScope) => {
-        const set = new Set<RenameScope>([scope])
-        return planRename(char, messages, keyword.trim(), name.trim() || '\u0000', set).reduce((a, c) => a + c.count, 0)
-    }
+    const counts = $derived.by(() => {
+        const out: Record<RenameScope, number> = { bot: 0, lore: 0, chat: 0 }
+        for (const c of fullPlan) out[c.scope] += c.count
+        return out
+    })
+    const SHOWN = 100
+    let shownChanges = $state(SHOWN)
+    $effect(() => { void plan; shownChanges = SHOWN })
 
     function fieldLabel(c: RenameChange): string {
         switch (c.field) {
@@ -110,7 +128,7 @@
     }
 
     function apply() {
-        if (!plan.length) return
+        if (!plan.length || !settled) return
         const n = total
         const changes = plan
         recordWrite(char, 'rename', () => { for (const c of changes) c.apply() })
@@ -186,11 +204,12 @@
 
             <div class="flex items-center gap-3 text-sm flex-wrap">
                 {#each [['bot', language.sheetSuiteRenameScopeBot], ['lore', language.sheetSuiteRenameScopeLore], ['chat', language.sheetSuiteRenameScopeChat]] as [id, label] (id)}
-                    {@const n = countFor(id as RenameScope)}
+                    {@const n = counts[id as RenameScope]}
+                    {@const hidden = id === 'chat' && !scopes.chat}
                     <label class="flex items-center gap-1.5 cursor-pointer text-textcolor">
                         <input type="checkbox" bind:checked={scopes[id as RenameScope]} />
                         {label}
-                        <span class="rounded-full px-1.5 text-xs tabular-nums" class:bg-white-10={n > 0} class:text-textcolor2={n === 0}>{n}</span>
+                        {#if !hidden}<span class="rounded-full px-1.5 text-xs tabular-nums" class:bg-white-10={n > 0} class:text-textcolor2={n === 0}>{n}</span>{/if}
                     </label>
                 {/each}
             </div>
@@ -200,7 +219,7 @@
             {#if message}
                 <div class="rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 px-3 py-2 text-sm">{message}</div>
             {/if}
-            {#each plan as c, i (i)}
+            {#each plan.slice(0, shownChanges) as c, i (i)}
                 <div class="border border-darkborderc rounded-md px-3 py-2">
                     <div class="flex items-center gap-2 mb-1">
                         <span class="text-sm font-semibold text-textcolor truncate">{fieldLabel(c)}</span>
@@ -218,13 +237,16 @@
                     <span class="text-textcolor2 text-sm py-6 text-center">{keyword.trim() && name.trim() ? language.sheetSuiteRenameNoMatch : language.sheetSuiteRenameHint}</span>
                 {/if}
             {/each}
+            {#if plan.length > shownChanges}
+                <button class="self-center text-sm text-textcolor2 hover:text-textcolor py-1" onclick={() => { shownChanges += SHOWN }}>{language.sheetSuiteShowMore.replace('{n}', String(plan.length - shownChanges))}</button>
+            {/if}
         </div>
 
         <div class="flex items-center gap-2 px-4 py-3 border-t border-darkborderc">
             <span class="text-xs text-textcolor2 flex-1">{language.sheetSuiteRenameHint}</span>
             <button
                 class="sheet-rename-apply rounded-md px-3 py-1.5 text-sm font-semibold bg-borderc text-white disabled:opacity-40 disabled:cursor-not-allowed"
-                disabled={total === 0}
+                disabled={total === 0 || !settled}
                 onclick={apply}
             >{language.sheetSuiteRenameApply.replace('{n}', String(total))}</button>
         </div>

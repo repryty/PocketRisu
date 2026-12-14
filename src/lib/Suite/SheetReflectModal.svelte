@@ -9,7 +9,7 @@
     import { getUserName } from "src/ts/util"
     import { sheetOptionsFromSettings } from "src/ts/suite/sheet"
     import { recordWrite } from "src/ts/suite/history"
-    import { applyToText, buildReflectPrompt, isUsableMessage, parseReflectResponse, reflectSources, targetId, type ReflectProposal, type ReflectTarget } from "src/ts/suite/reflect"
+    import { applyToText, buildReflectPrompt, isUsableMessage, parseReflectResponse, reflectSources, relevantSources, targetId, type ReflectProposal, type ReflectTarget } from "src/ts/suite/reflect"
 
     interface Props {
         char: character
@@ -38,16 +38,39 @@
         Object.fromEntries(candidates.map(({ i }, k) => [i, k === 0]))))
     const chosenIdx = $derived(Object.keys(chosen).map(Number).filter((i) => chosen[i]))
     let tokens = $state<Record<number, number>>({})
+    // Rows already sent to the tokenizer: not reactive, so a rerun does not ask twice.
+    const pendingTokens = new Set<number>()
     $effect(() => {
         for (const { m, i } of candidates.slice(0, shown)) {
-            if (tokens[i] !== undefined) continue
+            if (pendingTokens.has(i)) continue
+            pendingTokens.add(i)
             tokenize(m.data).then((n) => { tokens[i] = n }).catch(() => {})
         }
     })
     const chosenTokens = $derived(chosenIdx.reduce((a, i) => a + (tokens[i] ?? 0), 0))
     // The sheets go along with the messages: show their share of the cost too.
+    // Only the sheets the prompt will carry: the description, entries with blanks, and entries the picked messages mention.
+    const sheetOpts = $derived(sheetOptionsFromSettings(char.sheetSuite))
+    const relevant = $derived(relevantSources(char, messages, chosenIdx, sheetOpts))
+    const sheetTokenCache = new Map<string, number>()
     let sheetTokens = $state<number | null>(null)
-    tokenize(untrack(() => reflectSources(char).map((s) => s.text).join('\n'))).then((n) => { sheetTokens = n }).catch(() => {})
+    $effect(() => {
+        const texts = relevant.map((s) => s.text)
+        // Wait for the picker to settle (and the first paint) before tokenizing.
+        const timer = setTimeout(async () => {
+            let sum = 0
+            for (const t of texts) {
+                let n = sheetTokenCache.get(t)
+                if (n === undefined) {
+                    try { n = await tokenize(t) } catch { n = 0 }
+                    sheetTokenCache.set(t, n)
+                }
+                sum += n
+            }
+            sheetTokens = sum
+        }, 150)
+        return () => clearTimeout(timer)
+    })
     function pickRecent(n: number) {
         for (const [k, { i }] of candidates.entries()) chosen[i] = k < n
     }
@@ -60,7 +83,7 @@
         abort?.abort()
         abort = new AbortController()
         snapshot = new Map(reflectSources(char).map((s) => [targetId(s.target), s.text]))
-        const prompt = buildReflectPrompt(char, messages, chosenIdx, userName, sheetOptionsFromSettings(char.sheetSuite))
+        const prompt = buildReflectPrompt(char, messages, chosenIdx, userName, sheetOpts)
         try {
             const res = await requestChatData({
                 formated: prompt,
@@ -252,7 +275,7 @@
 
         <div class="flex items-center gap-2 px-4 py-3 border-t border-darkborderc">
             {#if phase === 'idle'}
-                <span class="text-xs text-textcolor2 flex-1 tabular-nums">{language.sheetSuiteReflectPicked.replace('{n}', String(chosenIdx.length)).replace('{t}', chosenTokens.toLocaleString())}{#if sheetTokens !== null}{' ' + language.sheetSuiteReflectSheetTokens.replace('{t}', sheetTokens.toLocaleString())}{/if}</span>
+                <span class="text-xs text-textcolor2 flex-1 tabular-nums">{language.sheetSuiteReflectPicked.replace('{n}', String(chosenIdx.length)).replace('{t}', chosenTokens.toLocaleString())}{#if sheetTokens !== null}{' ' + language.sheetSuiteReflectSheetTokens.replace('{n}', String(relevant.length)).replace('{t}', sheetTokens.toLocaleString())}{/if}</span>
                 <button class="sheet-reflect-run flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold bg-borderc text-white disabled:opacity-40" disabled={chosenIdx.length === 0} onclick={run}>
                     <SparklesIcon size={15} />{language.sheetSuiteReflectRun}
                 </button>

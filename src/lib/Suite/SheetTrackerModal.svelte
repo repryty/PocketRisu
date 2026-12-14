@@ -42,7 +42,31 @@
         return tops.length === 1 ? tops[0].label! : null
     }
 
+    // Parsed per entry text: typing in one entry re-parses only that entry.
+    type Parsed = { fields: UnfilledField[], strip: string | null }
+    let parseCache = new Map<string, Parsed>()
+    let parseOpts = ''
+    function parse(text: string): Parsed {
+        let hit = parseCache.get(text)
+        if (!hit) {
+            const fields = findUnfilled(text, opts)
+            hit = { fields, strip: fields.length ? topHeadingToStrip(text) : null }
+            parseCache.set(text, hit)
+        }
+        return hit
+    }
+
     const groups = $derived.by(() => {
+        const optsKey = JSON.stringify(opts)
+        const prev = optsKey === parseOpts ? parseCache : new Map<string, Parsed>()
+        parseOpts = optsKey
+        // Keep only the texts still in use, so the cache does not grow while editing.
+        parseCache = new Map()
+        const lookup = (text: string) => {
+            const hit = prev.get(text)
+            if (hit) { parseCache.set(text, hit); return hit }
+            return parse(text)
+        }
         const sources: { title: string, source: Source }[] = [{ title: language.description, source: { kind: 'desc' } }]
         ;(char.globalLore ?? []).forEach((lore, index) => {
             if (lore.mode === 'folder') return
@@ -51,10 +75,8 @@
         let flat = 0
         const out: Group[] = []
         for (const { title, source } of sources) {
-            const text = readSource(source)
-            const fields = findUnfilled(text, opts)
+            const { fields, strip } = lookup(readSource(source))
             if (fields.length === 0) continue
-            const strip = topHeadingToStrip(text)
             const sections: Section[] = []
             for (const f of fields) {
                 const parts = strip !== null && f.path[0] === strip ? f.path.slice(1) : f.path
@@ -72,6 +94,9 @@
     })
 
     const total = $derived(groups.reduce((a, g) => a + g.count, 0))
+    // A big sheet can have hundreds of blanks: render the first rows and more on request.
+    const ROW_PAGE = 80
+    let shownRows = $state(ROW_PAGE)
 
     function jumpFor(src: Source, line: number): SheetJump {
         return src.kind === 'desc' ? { kind: 'desc', line } : { kind: 'lore', index: src.index, line }
@@ -230,7 +255,7 @@
             {/if}
         </div>
         <div class="overflow-y-auto px-4 py-3 flex flex-col gap-4" bind:this={listEl}>
-            {#each groups as group (group.key)}
+            {#each groups.filter((g) => g.sections[0].rows[0].flat < shownRows) as group (group.key)}
                 <section>
                     <div class="flex items-center gap-2 mb-1.5">
                         <span class="font-semibold text-textcolor truncate">{group.title}</span>
@@ -247,11 +272,11 @@
                         </button>
                     </div>
                     <div class="border border-darkborderc rounded-md">
-                        {#each group.sections as sec, si (si)}
+                        {#each group.sections.filter((sec) => sec.rows[0].flat < shownRows) as sec, si (si)}
                             {#if sec.path}
                                 <div class="px-3 pt-1.5 pb-0.5 text-xs text-textcolor2" class:border-t={si > 0} class:border-white-5={si > 0}>{sec.path}</div>
                             {/if}
-                            {#each sec.rows as row (row.line)}
+                            {#each sec.rows.filter((r) => r.flat < shownRows) as row (row.line)}
                                 {@const key = rowKey(group, row.line)}
                                 {@const isName = isNameLabel(row.label)}
                                 <div class="group px-3 py-1 hover:bg-selected/30">
@@ -317,6 +342,9 @@
             {:else}
                 <span class="text-textcolor2 text-sm py-6 text-center">{language.sheetSuiteNoBlanks}</span>
             {/each}
+            {#if total > shownRows}
+                <button class="self-center text-sm text-textcolor2 hover:text-textcolor py-1" onclick={() => { shownRows += ROW_PAGE }}>{language.sheetSuiteShowMore.replace('{n}', String(total - shownRows))}</button>
+            {/if}
         </div>
         {#if lastFill}
             <div class="sheet-undo-bar flex items-center gap-2 px-4 py-2 border-t border-darkborderc text-sm">

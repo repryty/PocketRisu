@@ -1,10 +1,8 @@
 <script lang="ts">
     import { ChevronDownIcon, ChevronRightIcon, XIcon } from "@lucide/svelte"
-    import { diffLines } from "diff"
     import { language } from "src/lang"
     import type { character } from "src/ts/storage/database.svelte"
-    import { classifySheetLines } from "src/ts/suite/sheet"
-    import { HISTORY_LIMIT, applyRevert, findLoreFor, lineStats, planRevert, type SheetEdit } from "src/ts/suite/history"
+    import { applyRevert, changeLines, findLoreFor, historyOf, historyVersion, loadHistory, planRevert, type SheetChange, type SheetEdit } from "src/ts/suite/history"
 
     interface Props {
         char: character
@@ -13,16 +11,33 @@
     let { char, onClose }: Props = $props()
 
     let openId = $state<string | null>(null)
-    /** Edit whose undo would also drop later changes, waiting for a second click. */
-    let conflictId = $state<string | null>(null)
     let message = $state<{ id: string, text: string } | null>(null)
 
-    const edits = $derived([...(char.sheetHistory ?? [])].reverse())
+    $effect(() => { void loadHistory(char.chaId) })
+    const edits = $derived.by(() => { void $historyVersion; return [...historyOf(char.chaId)].reverse() })
+
+    function changeTitle(c: SheetChange): string {
+        if (c.target.kind === 'desc') return language.description
+        const l = findLoreFor(char, c.target)
+        return (l ? (l.comment || l.key) : null) || c.target.title || '(untitled)'
+    }
 
     function title(e: SheetEdit): string {
-        if (e.target.kind === 'desc') return language.description
-        const l = findLoreFor(char, e.target)
-        return (l ? (l.comment || l.key) : null) || e.target.title || '(untitled)'
+        if (!e.changes.length) return ''
+        const first = changeTitle(e.changes[0])
+        return e.changes.length > 1 ? language.sheetSuiteHistoryMore.replace('{title}', first).replace('{n}', String(e.changes.length - 1)) : first
+    }
+
+    /** Labels of the changed lines, e.g. "결점, 목표 +1". */
+    function labelSummary(e: SheetEdit): string {
+        if (e.changes.length !== 1) return ''
+        const labels = e.changes[0].labels
+        if (labels.length <= 2) return labels.join(', ')
+        return `${labels.slice(0, 2).join(', ')} +${labels.length - 2}`
+    }
+
+    function totals(e: SheetEdit) {
+        return e.changes.reduce((a, c) => ({ added: a.added + c.stats.added, removed: a.removed + c.stats.removed }), { added: 0, removed: 0 })
     }
 
     function when(ts: number): string {
@@ -48,54 +63,13 @@
         reflect: { cls: 'bg-amber-500/15 text-amber-300', label: language.sheetSuiteSourceReflect },
     }
 
-    /** Labels of the changed lines, e.g. "결점, 목표 +1". */
-    function changedLabelSummary(e: SheetEdit): string {
-        const labels: string[] = []
-        for (const part of diffLines(e.before + '\n', e.after + '\n')) {
-            if (!part.added && !part.removed) continue
-            for (const l of classifySheetLines(part.value.replace(/\n$/, ''))) {
-                if (l.kind === 'label' && l.label && !labels.includes(l.label)) labels.push(l.label)
-            }
-        }
-        if (labels.length <= 2) return labels.join(', ')
-        return `${labels.slice(0, 2).join(', ')} +${labels.length - 2}`
-    }
-
-    type DiffLine = { kind: '+' | '-' | ' ', text: string }
-    /** Changed lines with one line of context, `…` between far-apart hunks. */
-    function changedLines(e: SheetEdit): DiffLine[] {
-        const all: DiffLine[] = []
-        for (const part of diffLines(e.before + '\n', e.after + '\n')) {
-            const kind = part.added ? '+' : part.removed ? '-' : ' '
-            const lines = part.value.replace(/\n$/, '').split('\n')
-            for (const text of lines) all.push({ kind, text })
-        }
-        const changed = (i: number) => i >= 0 && i < all.length && all[i].kind !== ' '
-        const keep = all.map((_, i) => changed(i) || changed(i - 1) || changed(i + 1))
-        const out: DiffLine[] = []
-        let skipped = false
-        all.forEach((l, i) => {
-            if (keep[i]) {
-                if (skipped && out.length) out.push({ kind: ' ', text: '…' })
-                skipped = false
-                out.push(l)
-            } else skipped = true
-        })
-        return out
-    }
-
-    function undo(e: SheetEdit, force = false) {
+    function undo(e: SheetEdit) {
         const plan = planRevert(char, e)
-        if (!plan.ok) {
-            message = { id: e.id, text: language.sheetSuiteRevertMissing }
+        if ('reason' in plan) {
+            message = { id: e.id, text: plan.reason === 'missing' ? language.sheetSuiteRevertMissing : language.sheetSuiteRevertConflict }
             return
         }
-        if (!plan.clean && !force) {
-            conflictId = e.id
-            return
-        }
-        applyRevert(char, e, plan.text)
-        conflictId = null
+        applyRevert(char, plan)
         openId = null
     }
 </script>
@@ -114,16 +88,16 @@
         </div>
         <div class="overflow-y-auto px-4 py-3 flex flex-col">
             {#each edits as e, ei (e.id)}
-                {@const stats = lineStats(e.before, e.after)}
+                {@const stats = totals(e)}
                 {@const isOpen = openId === e.id}
                 {#if ei === 0 || day(edits[ei - 1].ts) !== day(e.ts)}
                     <div class="pt-2 pb-1 text-xs font-semibold text-textcolor2">{day(e.ts)}</div>
                 {/if}
                 <div class="border-b border-white/5 last:border-0">
-                    <button class="w-full flex items-center gap-2 py-2 text-left hover:bg-selected/30 rounded px-1" onclick={() => { openId = isOpen ? null : e.id; conflictId = null; message = null }}>
+                    <button class="w-full flex items-center gap-2 py-2 text-left hover:bg-selected/30 rounded px-1" onclick={() => { openId = isOpen ? null : e.id; message = null }}>
                         {#if isOpen}<ChevronDownIcon size={15} class="text-textcolor2 shrink-0" />{:else}<ChevronRightIcon size={15} class="text-textcolor2 shrink-0" />{/if}
                         <span class="text-xs text-textcolor2 tabular-nums w-10 shrink-0">{when(e.ts)}</span>
-                        <span class="truncate flex-1 min-w-0"><span class="text-textcolor">{title(e)}</span>{#if changedLabelSummary(e)}<span class="text-textcolor2 text-sm"> · {changedLabelSummary(e)}</span>{/if}</span>
+                        <span class="truncate flex-1 min-w-0"><span class="text-textcolor">{title(e)}</span>{#if labelSummary(e)}<span class="text-textcolor2 text-sm"> · {labelSummary(e)}</span>{/if}</span>
                         <span class={"rounded px-1.5 text-xs shrink-0 " + (BADGES[e.source] ?? BADGES.manual).cls}>{(BADGES[e.source] ?? BADGES.manual).label}</span>
                         <span class="text-xs tabular-nums shrink-0 w-14 text-right">
                             {#if stats.added}<span class="text-emerald-400">+{stats.added}</span>{/if}
@@ -133,22 +107,22 @@
                     {#if isOpen}
                         <div class="ml-6 mb-2 rounded-md border border-darkborderc overflow-hidden">
                             <div class="py-1 text-sm max-h-72 overflow-y-auto">
-                                {#each changedLines(e) as l, i (i)}
-                                    <div class="hist-line" class:hist-add={l.kind === '+'} class:hist-del={l.kind === '-'}><span class="hist-mark">{l.kind}</span>{l.text || ' '}</div>
+                                {#each e.changes as c, ci (ci)}
+                                    {#if e.changes.length > 1}
+                                        <div class="px-2 pt-1 text-xs font-semibold text-textcolor2">{changeTitle(c)}</div>
+                                    {/if}
+                                    {#each changeLines(c) as l, i (i)}
+                                        <div class="hist-line" class:hist-add={l.kind === '+'} class:hist-del={l.kind === '-'}><span class="hist-mark">{l.kind}</span>{l.text || ' '}</div>
+                                    {/each}
                                 {/each}
                             </div>
                             <div class="flex items-center gap-2 px-2 py-1.5 border-t border-darkborderc bg-bgcolor/40">
-                                {#if conflictId === e.id}
-                                    <span class="text-xs text-amber-300 flex-1">{language.sheetSuiteRevertConflict}</span>
-                                    <button class="rounded-md bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 px-2 py-0.5 text-sm shrink-0" onclick={() => undo(e, true)}>{language.sheetSuiteRevertAnyway}</button>
+                                {#if message?.id === e.id}
+                                    <span class="text-xs text-amber-300 flex-1">{message.text}</span>
                                 {:else}
-                                    {#if message?.id === e.id}
-                                        <span class="text-xs text-rose-300 flex-1">{message.text}</span>
-                                    {:else}
-                                        <span class="text-xs text-textcolor2 flex-1">{e.source === 'rename' ? language.sheetSuiteRevertRenameNote : ''}</span>
-                                    {/if}
-                                    <button class="rounded-md bg-selected hover:bg-selected/70 text-textcolor px-2.5 py-0.5 text-sm shrink-0" onclick={() => undo(e)}>{language.sheetSuiteRevert}</button>
+                                    <span class="text-xs text-textcolor2 flex-1">{e.source === 'rename' ? language.sheetSuiteRevertRenameNote : ''}</span>
                                 {/if}
+                                <button class="rounded-md bg-selected hover:bg-selected/70 text-textcolor px-2.5 py-0.5 text-sm shrink-0" onclick={() => undo(e)}>{language.sheetSuiteRevert}</button>
                             </div>
                         </div>
                     {/if}
@@ -157,7 +131,7 @@
                 <span class="text-textcolor2 text-sm py-6 text-center">{language.sheetSuiteNoHistory}</span>
             {/each}
         </div>
-        <div class="px-4 py-2 border-t border-darkborderc text-xs text-textcolor2">{language.sheetSuiteHistoryLimit.replace('{n}', String(HISTORY_LIMIT))}</div>
+        <div class="px-4 py-2 border-t border-darkborderc text-xs text-textcolor2">{language.sheetSuiteHistoryLimit}</div>
     </div>
 </div>
 

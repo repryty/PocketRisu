@@ -19,7 +19,7 @@ export interface ReflectProposal {
     reason?: string
 }
 
-interface LoreLike { comment?: string, key?: string, content?: string, mode?: string }
+interface LoreLike { comment?: string, key?: string, secondkey?: string, content?: string, mode?: string }
 export interface ReflectCharLike { name?: string, desc?: string, globalLore?: LoreLike[] }
 interface MessageLike { role: string, data: string, isComment?: boolean, disabled?: boolean | string }
 
@@ -33,6 +33,23 @@ export function reflectSources(char: ReflectCharLike): { target: ReflectTarget, 
         out.push({ target: { kind: 'lore', index }, title: lore.comment || lore.key || `#${index}`, text: lore.content ?? '' })
     })
     return out
+}
+
+/**
+ * The sheets worth sending for these messages: the description, entries with
+ * blanks, and entries whose title or keys appear in the messages. Sending every
+ * entry of a large lorebook would cost far more than the messages themselves.
+ */
+export function relevantSources(char: ReflectCharLike, messages: MessageLike[], picked: Iterable<number>, opts: SheetOptions = {}) {
+    const chat = [...new Set(picked)].map((i) => messages[i]).filter((m) => m && isUsableMessage(m)).map((m) => m.data).join('\n').toLowerCase()
+    const mentioned = (lore: LoreLike) => [lore.comment, ...(lore.key ?? '').split(','), ...(lore.secondkey ?? '').split(',')]
+        .map((k) => (k ?? '').trim().toLowerCase())
+        .some((k) => k.length > 0 && chat.includes(k))
+    return reflectSources(char).filter((src) => {
+        if (src.target.kind === 'desc') return true
+        const lore = char.globalLore?.[src.target.index]
+        return !!lore && (findUnfilled(src.text, opts).length > 0 || mentioned(lore))
+    })
 }
 
 export function targetId(t: ReflectTarget): string {
@@ -79,10 +96,11 @@ const SYSTEM = `너는 캐릭터 봇 제작을 돕는 편집자다. 봇의 시�
 {"op":"newLore","title":"항목 제목","text":"항목 내용(여러 줄 가능)","reason":...}`
 
 /** The prompt for the auxiliary model. */
-export function buildReflectPrompt(char: ReflectCharLike, messages: MessageLike[], picked: Iterable<number>, userName: string, opts: SheetOptions = {}) {
+export function buildReflectPrompt(char: ReflectCharLike, messages: MessageLike[], pickedIn: Iterable<number>, userName: string, opts: SheetOptions = {}) {
+    const picked = [...pickedIn]
     const charName = char.name || 'char'
     const parts: string[] = []
-    for (const src of reflectSources(char)) {
+    for (const src of relevantSources(char, messages, picked, opts)) {
         const blanks = findUnfilled(src.text, opts).map((f) => `${f.line + 1}행 ${f.label}`)
         parts.push(`### [${targetId(src.target)}] ${src.target.kind === 'desc' ? '설명' : src.title}\n`
             + (blanks.length ? `빈칸: ${blanks.join(', ')}\n` : '')

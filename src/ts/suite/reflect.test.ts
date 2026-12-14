@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildReflectPrompt, parseReflectResponse, applyToText, chatTranscript, type ReflectProposal } from './reflect'
+import { buildReflectPrompt, parseReflectResponse, applyToText, chatTranscript, relevantSources, type ReflectProposal } from './reflect'
 
 const char = {
     name: '리나',
@@ -14,7 +14,7 @@ const char = {
 describe('buildReflectPrompt', () => {
     it('numbers lines, lists blanks, skips folders and includes the chat', () => {
         const [sys, user] = buildReflectPrompt(char, [
-            { role: 'user', data: '좋아하는 게 뭐야?' },
+            { role: 'user', data: '카이 말고 좋아하는 게 뭐야?' },
             { role: 'char', data: '딸기 케이크!' },
             { role: 'char', data: 'x', isComment: true },
         ], [0, 1, 2], '유저')
@@ -23,9 +23,9 @@ describe('buildReflectPrompt', () => {
         expect(user.content).toContain('3| 좋아하는것:')
         expect(user.content).toMatch(/빈칸: .*3행 좋아하는것/)
         expect(user.content).toContain('[lore:0] 카이')
-        expect(user.content).toContain('[lore:2] 학교')
+        expect(user.content).not.toContain('[lore:2]')
         expect(user.content).not.toContain('폴더')
-        expect(user.content).toContain('유저: 좋아하는 게 뭐야?')
+        expect(user.content).toContain('유저: 카이 말고 좋아하는 게 뭐야?')
         expect(user.content).toContain('리나: 딸기 케이크!')
         expect(user.content).not.toContain('리나: x')
     })
@@ -94,5 +94,23 @@ describe('applyToText', () => {
         const rest = all.filter((p) => p.id === 2 || p.id === 3).map(first.rebase)
         expect(rest.map((p) => p.line)).toEqual([6, 6])
         expect(applyToText(first.text, rest).text).toBe('a\nx\ny\nB1\nB2\nC\nafter c')
+    })
+})
+
+describe('relevantSources', () => {
+    const big = {
+        name: '리나',
+        desc: '## 리나\n나이: 17',
+        globalLore: [
+            { comment: '카이', key: '카이, 소꿉친구', content: '관계: 친구' },
+            { comment: '세라', key: '세라', content: '나이:' },
+            { comment: '학교', key: '마법학교', content: '[장소] 학교' },
+            { comment: '폴더', mode: 'folder', content: '' },
+        ],
+    }
+    it('sends the description, entries with blanks, and entries mentioned in the picked messages', () => {
+        const msgs = [{ role: 'user', data: '마법학교 얘기' }, { role: 'char', data: '카이가 왔다' }]
+        expect(relevantSources(big, msgs, [1]).map((s) => s.title)).toEqual(['desc', '카이', '세라'])
+        expect(relevantSources(big, msgs, [0, 1]).map((s) => s.title)).toEqual(['desc', '카이', '세라', '학교'])
     })
 })

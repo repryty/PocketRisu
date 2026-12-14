@@ -2,7 +2,7 @@
     import { ChevronDownIcon, ChevronRightIcon, SettingsIcon, XIcon } from "@lucide/svelte"
     import { language } from "src/lang"
     import type { character } from "src/ts/storage/database.svelte"
-    import { analyzeSheet, sheetOptionsFromSettings } from "src/ts/suite/sheet"
+    import { analyzeSheet, sheetOptionsFromSettings, type SheetResult } from "src/ts/suite/sheet"
     import CheckInput from "../UI/GUI/CheckInput.svelte"
     import SheetHint from "./SheetHint.svelte"
     import SheetRulesEditor from "./SheetRulesEditor.svelte"
@@ -16,10 +16,14 @@
     let onlyChanged = $state(true)
     let mode = $state<'compare' | 'final'>('compare')
     let rulesOpen = $state(false)
-    let collapsed = $state(new Set<number>())
+    // Only the description opens by default; an entry's lines render once it is opened.
+    let expanded = $state(new Set<number>([-1]))
 
     const opts = $derived(sheetOptionsFromSettings(char.sheetSuite))
 
+    // Analysis per entry text, reused while the modal stays open.
+    let cache = new Map<string, SheetResult>()
+    let cacheOpts = ''
     const entries = $derived.by(() => {
         const list: { id: number, title: string, source: string }[] = [
             { id: -1, title: language.description, source: char.desc ?? '' },
@@ -28,17 +32,25 @@
             if (lore.mode === 'folder') return
             list.push({ id: i, title: lore.comment || lore.key || '(untitled)', source: lore.content ?? '' })
         })
-        return list.map(e => ({ ...e, result: analyzeSheet(e.source, opts) }))
+        const optsKey = JSON.stringify(opts)
+        const prev = optsKey === cacheOpts ? cache : new Map<string, SheetResult>()
+        cacheOpts = optsKey
+        cache = new Map()
+        return list.map(e => {
+            const result = prev.get(e.source) ?? cache.get(e.source) ?? analyzeSheet(e.source, opts)
+            cache.set(e.source, result)
+            return { ...e, result }
+        })
     })
 
     const shown = $derived(onlyChanged ? entries.filter(e => e.result.removedCount > 0) : entries)
     const totalRemoved = $derived(entries.reduce((a, e) => a + e.result.removedCount, 0))
 
     function toggle(id: number) {
-        const next = new Set(collapsed)
+        const next = new Set(expanded)
         if (next.has(id)) next.delete(id)
         else next.add(id)
-        collapsed = next
+        expanded = next
     }
 </script>
 
@@ -90,7 +102,7 @@
 
         <div class="sheet-scroll overflow-y-auto px-4 pb-4 flex flex-col gap-3 mt-3">
             {#each shown as entry (entry.id)}
-                {@const isCollapsed = collapsed.has(entry.id)}
+                {@const isCollapsed = !expanded.has(entry.id)}
                 <section class="border border-darkborderc rounded-md">
                     <button class="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-selected/30" onclick={() => toggle(entry.id)}>
                         {#if isCollapsed}<ChevronRightIcon size={16} class="text-textcolor2 shrink-0" />{:else}<ChevronDownIcon size={16} class="text-textcolor2 shrink-0" />{/if}

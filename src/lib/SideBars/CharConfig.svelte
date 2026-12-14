@@ -44,7 +44,7 @@ import ShButton from "../UI/GUI/ShButton.svelte";
     import SheetHistoryModal from "../Suite/SheetHistoryModal.svelte";
     import SheetRenameModal from "../Suite/SheetRenameModal.svelte";
     import SheetReflectModal from "../Suite/SheetReflectModal.svelte";
-    import { ensureBaseline, flushHistory } from "src/ts/suite/history";
+    import { ensureBaseline, flushHistory, flushHistorySaves, loadHistory } from "src/ts/suite/history";
     import SheetHint from "../Suite/SheetHint.svelte";
     import { SettingsIcon } from "@lucide/svelte";
     import { findUnfilled, sheetOptionsFromSettings } from "src/ts/suite/sheet";
@@ -112,13 +112,16 @@ import ShButton from "../UI/GUI/ShButton.svelte";
                 flushPendingHistory()
                 historyChar = ch
                 ensureBaseline(ch)
+                void loadHistory(ch.chaId)
+                // History used to live on the character; it is kept apart now.
+                if ('sheetHistory' in ch) delete (ch as { sheetHistory?: unknown }).sheetHistory
                 return
             }
             if (historyTimer) clearTimeout(historyTimer)
             historyTimer = setTimeout(() => { historyTimer = null; flushHistory(ch) }, 1500)
         })
     })
-    onDestroy(flushPendingHistory)
+    onDestroy(() => { flushPendingHistory(); void flushHistorySaves() })
 
     // A jump from the blank tracker: the description is handled here, a
     // lorebook entry by LoreBookList once the lorebook tab is shown.
