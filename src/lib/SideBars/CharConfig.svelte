@@ -1,6 +1,6 @@
 <script lang="ts">
     import { getActiveHypaV3Preset } from "src/ts/process/memory/memoryPresets";
-    import { tick, untrack } from "svelte";
+    import { onDestroy, tick, untrack } from "svelte";
     import { language } from "../../lang";
     import { tokenizeAccurate } from "../../ts/tokenizer";
     import { saveImage as saveAsset, type character, getCurrentCharacter } from "../../ts/storage/database.svelte";
@@ -41,6 +41,8 @@ import ShButton from "../UI/GUI/ShButton.svelte";
     import SheetPreviewModal from "../Suite/SheetPreviewModal.svelte";
     import SheetTrackerModal from "../Suite/SheetTrackerModal.svelte";
     import SheetRulesEditor from "../Suite/SheetRulesEditor.svelte";
+    import SheetHistoryModal from "../Suite/SheetHistoryModal.svelte";
+    import { ensureBaseline, flushHistory } from "src/ts/suite/history";
     import SheetHint from "../Suite/SheetHint.svelte";
     import { SettingsIcon } from "@lucide/svelte";
     import { findUnfilled, sheetOptionsFromSettings } from "src/ts/suite/sheet";
@@ -55,6 +57,7 @@ import ShButton from "../UI/GUI/ShButton.svelte";
     let sheetPreviewOpen = $state(false)
     let sheetTrackerOpen = $state(false)
     let sheetRulesOpen = $state(false)
+    let sheetHistoryOpen = $state(false)
     let emos:[string, string][] = $state([])
     // Undefined while no character is selected (id -1) or right after deletion —
     // the mobile shell keeps this component mounted in that state, so every
@@ -72,6 +75,33 @@ import ShButton from "../UI/GUI/ShButton.svelte";
         }
         return n
     })
+
+    // Sheet Suite edit history: record description / lorebook text changes
+    // after a short pause, and right away when the character changes or the
+    // editor closes.
+    let historyTimer: ReturnType<typeof setTimeout> | null = null
+    let historyChar: character | null = null
+    const flushPendingHistory = () => {
+        if (historyTimer) { clearTimeout(historyTimer); historyTimer = null }
+        if (historyChar) flushHistory(historyChar)
+    }
+    $effect(() => {
+        const ch = currentCharacter
+        if (!ch || ch.type !== 'character') return
+        ch.desc
+        for (const l of ch.globalLore ?? []) l.content
+        untrack(() => {
+            if (historyChar !== ch) {
+                flushPendingHistory()
+                historyChar = ch
+                ensureBaseline(ch)
+                return
+            }
+            if (historyTimer) clearTimeout(historyTimer)
+            historyTimer = setTimeout(() => { historyTimer = null; flushHistory(ch) }, 1500)
+        })
+    })
+    onDestroy(flushPendingHistory)
 
     // A jump from the blank tracker: the description is handled here, a
     // lorebook entry by LoreBookList once the lorebook tab is shown.
@@ -389,7 +419,7 @@ import ShButton from "../UI/GUI/ShButton.svelte";
                         <SheetRulesEditor char={ch} />
                     </div>
                 {/if}
-                <div class="grid grid-cols-2 gap-1.5 mt-1">
+                <div class="grid grid-cols-3 gap-1.5 mt-1">
                     <ShButton className="w-full" onclick={() => { sheetTrackerOpen = true }}>
                         <span>{language.sheetSuiteTracker}</span>
                         {#if sheetBlankCount > 0}
@@ -399,10 +429,16 @@ import ShButton from "../UI/GUI/ShButton.svelte";
                     <ShButton className="w-full" onclick={() => { sheetPreviewOpen = true }}>
                         <span>{language.sheetSuitePreview}</span>
                     </ShButton>
+                    <ShButton className="w-full" onclick={() => { flushPendingHistory(); sheetHistoryOpen = true }}>
+                        <span>{language.sheetSuiteHistory}</span>
+                    </ShButton>
                 </div>
             </div>
             {#if sheetTrackerOpen}
                 <SheetTrackerModal char={ch} onClose={() => { sheetTrackerOpen = false }} />
+            {/if}
+            {#if sheetHistoryOpen}
+                <SheetHistoryModal char={ch} onClose={() => { sheetHistoryOpen = false }} />
             {/if}
             {#if sheetPreviewOpen}
                 <SheetPreviewModal char={ch} onClose={() => { sheetPreviewOpen = false }} />

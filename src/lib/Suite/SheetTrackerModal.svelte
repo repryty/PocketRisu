@@ -5,6 +5,7 @@
     import type { character } from "src/ts/storage/database.svelte"
     import { classifySheetLines, fillField, findUnfilled, sheetOptionsFromSettings, type UnfilledField } from "src/ts/suite/sheet"
     import { sheetJump, type SheetJump } from "src/ts/suite/jump"
+    import { recordWrite } from "src/ts/suite/history"
 
     interface Props {
         char: character
@@ -81,7 +82,7 @@
     async function commit(src: Source, row: Row, input: HTMLInputElement) {
         const value = input.value.trim()
         if (!value) return
-        writeSource(src, fillField(readSource(src), row.line, value))
+        recordWrite(char, 'fill', () => writeSource(src, fillField(readSource(src), row.line, value)))
         input.value = ''
         // The filled row disappears; the next field now holds the same position.
         await tick()

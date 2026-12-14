@@ -1954,6 +1954,8 @@ export interface character{
     lowLevelAccess?:boolean
     hideChatIcon?:boolean
     sheetSuite?:SheetSuiteSettings
+    /** Sheet Suite edit history (not exported with the card). */
+    sheetHistory?:import('../suite/history').SheetEdit[]
     lastInteraction?:number
     translatorNote?:string
     doNotChangeSeperateModels?:boolean
