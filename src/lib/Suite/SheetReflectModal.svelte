@@ -1,13 +1,15 @@
 <script lang="ts">
     import { LoaderCircleIcon, PlusIcon, SparklesIcon, XIcon } from "@lucide/svelte"
     import { v4 } from "uuid"
+    import { untrack } from "svelte"
+    import { tokenize } from "src/ts/tokenizer"
     import { language } from "src/lang"
     import type { character } from "src/ts/storage/database.svelte"
     import { requestChatData } from "src/ts/process/request/request"
     import { getUserName } from "src/ts/util"
     import { sheetOptionsFromSettings } from "src/ts/suite/sheet"
     import { recordWrite } from "src/ts/suite/history"
-    import { applyToText, buildReflectPrompt, parseReflectResponse, reflectSources, targetId, type ReflectProposal, type ReflectTarget } from "src/ts/suite/reflect"
+    import { applyToText, buildReflectPrompt, isUsableMessage, parseReflectResponse, reflectSources, targetId, type ReflectProposal, type ReflectTarget } from "src/ts/suite/reflect"
 
     interface Props {
         char: character
@@ -25,7 +27,25 @@
     let abort: AbortController | null = null
 
     const messages = $derived(char.chats?.[char.chatPage]?.message ?? [])
-    const usableCount = $derived(messages.filter((m) => !m.isComment && !m.disabled && m.data?.trim()).length)
+    const userName = getUserName()
+
+    // ── Message picker: newest first; the last message is picked to start ──
+    const PICKER_PAGE = 30
+    let shown = $state(PICKER_PAGE)
+    const candidates = $derived(messages.map((m, i) => ({ m, i })).filter(({ m }) => isUsableMessage(m)).reverse())
+    // Every key exists up front so a newly checked row updates its highlight too.
+    let chosen = $state<Record<number, boolean>>(untrack(() =>
+        Object.fromEntries(candidates.map(({ i }, k) => [i, k === 0]))))
+    const chosenIdx = $derived(Object.keys(chosen).map(Number).filter((i) => chosen[i]))
+    let tokens = $state<Record<number, number>>({})
+    $effect(() => {
+        for (const { m, i } of candidates.slice(0, shown)) {
+            if (tokens[i] !== undefined) continue
+            tokenize(m.data).then((n) => { tokens[i] = n }).catch(() => {})
+        }
+    })
+    const chosenTokens = $derived(chosenIdx.reduce((a, i) => a + (tokens[i] ?? 0), 0))
+    const preview = (t: string) => t.replace(/\s+/g, ' ').trim()
 
     async function run() {
         phase = 'loading'
@@ -34,7 +54,7 @@
         abort?.abort()
         abort = new AbortController()
         snapshot = new Map(reflectSources(char).map((s) => [targetId(s.target), s.text]))
-        const prompt = buildReflectPrompt(char, messages, getUserName(), sheetOptionsFromSettings(char.sheetSuite))
+        const prompt = buildReflectPrompt(char, messages, chosenIdx, userName, sheetOptionsFromSettings(char.sheetSuite))
         try {
             const res = await requestChatData({
                 formated: prompt,
@@ -151,12 +171,28 @@
                 <div class="rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 px-3 py-2 text-sm">{message}</div>
             {/if}
             {#if phase === 'idle'}
-                <div class="flex flex-col items-center gap-3 py-6 text-center">
-                    <p class="text-textcolor2 text-sm">{language.sheetSuiteReflectIntro.replace('{n}', String(Math.min(usableCount, 40)))}</p>
-                    <button class="sheet-reflect-run flex items-center gap-1.5 rounded-md px-4 py-2 font-semibold bg-borderc text-white disabled:opacity-40" disabled={usableCount === 0} onclick={run}>
-                        <SparklesIcon size={16} />{language.sheetSuiteReflectRun}
-                    </button>
+                <p class="text-textcolor2 text-sm">{language.sheetSuiteReflectIntro}</p>
+                <div class="border border-darkborderc rounded-md divide-y divide-white/5">
+                    {#each candidates.slice(0, shown) as { m, i } (i)}
+                        <label class="sheet-reflect-msg flex items-start gap-2.5 px-3 py-2 cursor-pointer hover:bg-selected/20" class:sheet-picked={chosen[i]}>
+                            <input type="checkbox" class="mt-1 shrink-0" bind:checked={chosen[i]} />
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-center gap-2 text-xs text-textcolor2">
+                                    <span class="font-semibold" class:text-textcolor={m.role !== 'user'}>{m.role === 'user' ? userName : char.name}</span>
+                                    <span class="tabular-nums">#{i + 1}</span>
+                                    <div class="flex-1"></div>
+                                    {#if tokens[i] !== undefined}<span class="tabular-nums">{language.sheetSuiteReflectTokens.replace('{n}', tokens[i].toLocaleString())}</span>{/if}
+                                </div>
+                                <div class="text-sm text-textcolor line-clamp-2 break-all">{preview(m.data)}</div>
+                            </div>
+                        </label>
+                    {:else}
+                        <span class="block text-textcolor2 text-sm py-6 text-center">{language.sheetSuiteReflectNoMessages}</span>
+                    {/each}
                 </div>
+                {#if candidates.length > shown}
+                    <button class="self-center text-sm text-textcolor2 hover:text-textcolor" onclick={() => { shown += PICKER_PAGE }}>{language.sheetSuiteReflectMore}</button>
+                {/if}
             {:else if phase === 'loading'}
                 <div class="flex items-center justify-center gap-2 py-10 text-textcolor2"><LoaderCircleIcon size={18} class="animate-spin" />{language.sheetSuiteReflectLoading}</div>
             {:else if phase === 'error'}
@@ -198,8 +234,16 @@
         </div>
 
         <div class="flex items-center gap-2 px-4 py-3 border-t border-darkborderc">
-            <span class="text-xs text-textcolor2 flex-1">{language.sheetSuiteReflectFooter}</span>
+            {#if phase === 'idle'}
+                <span class="text-xs text-textcolor2 flex-1 tabular-nums">{language.sheetSuiteReflectPicked.replace('{n}', String(chosenIdx.length)).replace('{t}', chosenTokens.toLocaleString())}</span>
+                <button class="sheet-reflect-run flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold bg-borderc text-white disabled:opacity-40" disabled={chosenIdx.length === 0} onclick={run}>
+                    <SparklesIcon size={15} />{language.sheetSuiteReflectRun}
+                </button>
+            {:else}
+                <span class="text-xs text-textcolor2 flex-1">{language.sheetSuiteReflectFooter}</span>
+            {/if}
             {#if phase === 'ready' || phase === 'error'}
+                <button class="rounded-md px-3 py-1.5 text-sm text-textcolor2 hover:text-textcolor border border-darkborderc" onclick={() => { phase = 'idle'; message = null }}>{language.sheetSuiteReflectRepick}</button>
                 <button class="rounded-md px-3 py-1.5 text-sm text-textcolor2 hover:text-textcolor border border-darkborderc" onclick={run}>{language.sheetSuiteReflectRetry}</button>
             {/if}
             {#if phase === 'ready' && proposals.length}
@@ -210,3 +254,7 @@
         </div>
     </div>
 </div>
+
+<style>
+    .sheet-picked { background-color: rgba(255, 255, 255, 0.06); }
+</style>

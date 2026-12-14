@@ -17,7 +17,7 @@ describe('buildReflectPrompt', () => {
             { role: 'user', data: '좋아하는 게 뭐야?' },
             { role: 'char', data: '딸기 케이크!' },
             { role: 'char', data: 'x', isComment: true },
-        ], '유저')
+        ], [0, 1, 2], '유저')
         expect(sys.role).toBe('system')
         expect(user.content).toContain('[desc]')
         expect(user.content).toContain('3| 좋아하는것:')
@@ -32,10 +32,10 @@ describe('buildReflectPrompt', () => {
 })
 
 describe('chatTranscript', () => {
-    it('keeps the newest messages within the limits', () => {
-        const msgs = Array.from({ length: 10 }, (_, i) => ({ role: i % 2 ? 'char' : 'user', data: `m${i}` }))
-        expect(chatTranscript(msgs, 'c', 'u', 3)).toBe('c: m7\n\nu: m8\n\nc: m9')
-        expect(chatTranscript(msgs, 'c', 'u', 40, 12)).toBe('u: m8\n\nc: m9')
+    it('sends only the picked messages, in chat order', () => {
+        const msgs = Array.from({ length: 10 }, (_, i) => ({ role: i % 2 ? 'char' : 'user', data: `m${i}`, isComment: i === 8 }))
+        expect(chatTranscript(msgs, 'c', 'u', [9, 2, 2, 8, 42])).toBe('u: m2\n\nc: m9')
+        expect(chatTranscript(msgs, 'c', 'u', [])).toBe('')
     })
 })
 

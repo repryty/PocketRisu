@@ -23,9 +23,6 @@ interface LoreLike { comment?: string, key?: string, content?: string, mode?: st
 export interface ReflectCharLike { name?: string, desc?: string, globalLore?: LoreLike[] }
 interface MessageLike { role: string, data: string, isComment?: boolean, disabled?: boolean | string }
 
-export const REFLECT_MAX_MESSAGES = 40
-export const REFLECT_MAX_CHAT_CHARS = 24000
-
 /** Sheets the model may edit: the description and non-folder lorebook entries. */
 export function reflectSources(char: ReflectCharLike): { target: ReflectTarget, title: string, text: string }[] {
     const out: { target: ReflectTarget, title: string, text: string }[] = [
@@ -52,23 +49,21 @@ function numbered(text: string): string {
     return text.split('\n').map((l, i) => `${i + 1}| ${l}`).join('\n')
 }
 
-/** The recent chat as plain "name: text" lines, newest kept when trimming. */
-export function chatTranscript(messages: MessageLike[], charName: string, userName: string,
-    maxMessages = REFLECT_MAX_MESSAGES, maxChars = REFLECT_MAX_CHAT_CHARS): string {
-    const lines: string[] = []
-    let total = 0
-    const usable = messages.filter((m) => !m.isComment && !m.disabled && m.data?.trim())
-    for (let i = usable.length - 1; i >= 0 && lines.length < maxMessages; i--) {
-        const m = usable[i]
-        const line = `${m.role === 'user' ? userName : charName}: ${m.data.trim()}`
-        if (total + line.length > maxChars && lines.length) break
-        lines.unshift(line)
-        total += line.length
-    }
-    return lines.join('\n\n')
+/** Whether a message can be sent: not a comment, not disabled, not empty. */
+export function isUsableMessage(m: MessageLike): boolean {
+    return !m.isComment && !m.disabled && !!m.data?.trim()
 }
 
-const SYSTEM = `너는 캐릭터 봇 제작을 돕는 편집자다. 봇의 시트(설명, 로어북 항목)와 최근 대화를 읽고, 대화에서 새로 확정된 사실을 시트에 반영할 수정안을 낸다.
+/** The chosen messages (indexes into `messages`), in chat order, as "name: text" blocks. */
+export function chatTranscript(messages: MessageLike[], charName: string, userName: string, picked: Iterable<number>): string {
+    return [...new Set(picked)].sort((a, b) => a - b)
+        .map((i) => messages[i])
+        .filter((m) => m && isUsableMessage(m))
+        .map((m) => `${m.role === 'user' ? userName : charName}: ${m.data.trim()}`)
+        .join('\n\n')
+}
+
+const SYSTEM = `너는 캐릭터 봇 제작을 돕는 편집자다. 봇의 시트(설명, 로어북 항목)와 대화 일부를 읽고, 대화에서 새로 확정된 사실을 시트에 반영할 수정안을 낸다.
 
 규칙:
 - 대화에서 분명히 드러난 것만 반영한다. 추측하지 않는다.
@@ -84,7 +79,7 @@ const SYSTEM = `너는 캐릭터 봇 제작을 돕는 편집자다. 봇의 시�
 {"op":"newLore","title":"항목 제목","text":"항목 내용(여러 줄 가능)","reason":...}`
 
 /** The prompt for the auxiliary model. */
-export function buildReflectPrompt(char: ReflectCharLike, messages: MessageLike[], userName: string, opts: SheetOptions = {}) {
+export function buildReflectPrompt(char: ReflectCharLike, messages: MessageLike[], picked: Iterable<number>, userName: string, opts: SheetOptions = {}) {
     const charName = char.name || 'char'
     const parts: string[] = []
     for (const src of reflectSources(char)) {
@@ -93,7 +88,7 @@ export function buildReflectPrompt(char: ReflectCharLike, messages: MessageLike[
             + (blanks.length ? `빈칸: ${blanks.join(', ')}\n` : '')
             + '```\n' + numbered(src.text) + '\n```')
     }
-    const user = `## 시트\n\n${parts.join('\n\n')}\n\n## 최근 대화\n\n${chatTranscript(messages, charName, userName)}\n\n## 수정안 (JSON 배열)`
+    const user = `## 시트\n\n${parts.join('\n\n')}\n\n## 대화\n\n${chatTranscript(messages, charName, userName, picked)}\n\n## 수정안 (JSON 배열)`
     return [
         { role: 'system' as const, content: SYSTEM },
         { role: 'user' as const, content: user },
