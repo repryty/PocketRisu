@@ -80,20 +80,21 @@ export function chatTranscript(messages: MessageLike[], charName: string, userNa
         .join('\n\n')
 }
 
-export const REFLECT_SYSTEM = `너는 캐릭터 봇 제작을 돕는 편집자다. 봇의 시트(설명, 로어북 항목)와 대화 일부를 읽고, 대화에서 새로 확정된 사실을 시트에 반영할 수정안을 낸다.
+export const REFLECT_SYSTEM = `You are an editor helping to build a character bot. Read the bot's sheets (description, lorebook entries) and part of a chat, and propose edits that add facts newly established in the chat to the sheets.
 
-규칙:
-- 대화에서 분명히 드러난 것만 반영한다. 추측하지 않는다.
-- 비어 있는 칸(아래 "빈칸" 목록)을 대화로 채울 수 있으면 우선 채운다.
-- 기존 표기 방식(라벨: 값, 제목, 목록 기호)을 그대로 따른다.
-- 관련 없는 줄은 건드리지 않는다. 문장을 다듬기만 하는 수정은 하지 않는다.
-- 시트에 없는 새 인물·장소가 대화에서 중요해졌으면 새 로어북 항목을 제안할 수 있다.
-- 반영할 것이 없으면 빈 배열을 낸다.
+Rules:
+- Only add what the chat makes clear. Do not guess.
+- If a blank field (the "Blanks" list below) can be filled from the chat, fill it first.
+- Follow the existing format (label: value, headings, list markers).
+- Leave unrelated lines alone. Do not make edits that only polish wording.
+- If a new person or place not in the sheets has become important in the chat, you may propose a new lorebook entry.
+- Write in the same language as the sheet.
+- If there is nothing to add, output an empty array.
 
-출력은 JSON 배열 하나만. 설명이나 코드 블록 표시는 붙이지 않는다. 각 원소:
-{"target":"desc" 또는 "lore:번호","op":"replace","line":줄번호,"text":"바뀐 줄 전체","reason":"짧은 근거"}
-{"target":...,"op":"insert","line":이 줄 뒤에 넣음(0이면 맨 앞),"text":"새 줄","reason":...}
-{"op":"newLore","title":"항목 제목","text":"항목 내용(여러 줄 가능)","reason":...}`
+Output a single JSON array only, with no explanation or code fences. Each item is one of:
+{"target":"desc" or "lore:N","op":"replace","line":line number,"text":"the whole new line","reason":"short reason"}
+{"target":...,"op":"insert","line":insert after this line (0 = at the top),"text":"new line","reason":...}
+{"op":"newLore","title":"entry title","text":"entry content (may span lines)","reason":...}`
 
 /** The prompt for the auxiliary model. */
 export function buildReflectPrompt(char: ReflectCharLike, messages: MessageLike[], pickedIn: Iterable<number>, userName: string, opts: SheetOptions = {}, system: string = REFLECT_SYSTEM) {
@@ -101,12 +102,12 @@ export function buildReflectPrompt(char: ReflectCharLike, messages: MessageLike[
     const charName = char.name || 'char'
     const parts: string[] = []
     for (const src of relevantSources(char, messages, picked, opts)) {
-        const blanks = findUnfilled(src.text, opts).map((f) => `${f.line + 1}행 ${f.label}`)
-        parts.push(`### [${targetId(src.target)}] ${src.target.kind === 'desc' ? '설명' : src.title}\n`
-            + (blanks.length ? `빈칸: ${blanks.join(', ')}\n` : '')
+        const blanks = findUnfilled(src.text, opts).map((f) => `line ${f.line + 1} ${f.label}`)
+        parts.push(`### [${targetId(src.target)}] ${src.target.kind === 'desc' ? 'Description' : src.title}\n`
+            + (blanks.length ? `Blanks: ${blanks.join(', ')}\n` : '')
             + '```\n' + numbered(src.text) + '\n```')
     }
-    const user = `## 시트\n\n${parts.join('\n\n')}\n\n## 대화\n\n${chatTranscript(messages, charName, userName, picked)}\n\n## 수정안 (JSON 배열)`
+    const user = `## Sheets\n\n${parts.join('\n\n')}\n\n## Chat\n\n${chatTranscript(messages, charName, userName, picked)}\n\n## Edits (JSON array)`
     return [
         { role: 'system' as const, content: system },
         { role: 'user' as const, content: user },

@@ -29,7 +29,7 @@ describe('rememberSteer', () => {
 
 describe('steeringPrompt: replacement patterns', () => {
     it('keeps $& and $1 literally', () => {
-        expect(steeringPrompt('$& 그리고 $1')!.content).toContain('지시: $& 그리고 $1)')
+        expect(steeringPrompt('$& 그리고 $1')!.content).toContain('direction: $& 그리고 $1)')
     })
 })
 

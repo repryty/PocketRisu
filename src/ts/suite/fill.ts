@@ -29,16 +29,17 @@ export interface FillSource {
     text: string
 }
 
-export const FILL_SYSTEM = `너는 캐릭터 봇 제작을 돕는 작가다. 시트의 빈칸마다 넣을 값 후보를 ${FILL_CANDIDATES}개씩 낸다.
+export const FILL_SYSTEM = `You are a writer helping to build a character bot. For each blank field in the sheet, give ${FILL_CANDIDATES} candidate values.
 
-규칙:
-- 시트의 다른 내용과 맞아야 한다. 이미 적힌 설정을 바꾸지 않는다.
-- 후보끼리는 분명히 달라야 한다. 흔하고 뻔한 설정은 피한다.
-- 값만 쓴다. 라벨이나 설명은 붙이지 않는다. 시트의 다른 값과 비슷한 길이와 말투로 쓴다.
-- 빈칸에 괄호 안내문이 있으면 그 안내를 따른다.
+Rules:
+- Stay consistent with the rest of the sheet. Do not change anything already written.
+- Make the candidates clearly different from each other. Avoid common, predictable choices.
+- Write only the value, with no label or explanation. Match the length and tone of the other values in the sheet.
+- If a blank has a hint in parentheses, follow it.
+- Write in the same language as the sheet.
 
-출력은 JSON 객체 하나만. 키는 줄 번호, 값은 후보 문자열 배열:
-{"12":["후보1","후보2","후보3"],"15":[...]}`
+Output a single JSON object only. Keys are line numbers, values are arrays of candidate strings:
+{"12":["candidate 1","candidate 2","candidate 3"],"15":[...]}`
 
 function numbered(text: string): string {
     return text.split('\n').map((l, i) => `${i + 1}| ${l}`).join('\n')
@@ -51,12 +52,12 @@ function numbered(text: string): string {
 export function buildFillPrompt(source: FillSource, fields: UnfilledField[], context?: FillSource, system: string = FILL_SYSTEM) {
     const want = fields.map((f) => {
         const path = f.path.length ? `${f.path.join(' › ')} › ` : ''
-        return `- ${f.line + 1}행: ${path}${f.label}${f.value ? ` (안내: ${f.value})` : ''}`
+        return `- line ${f.line + 1}: ${path}${f.label}${f.value ? ` (hint: ${f.value})` : ''}`
     }).join('\n')
     const parts: string[] = []
-    if (context && context.text.trim()) parts.push(`## 참고: ${context.title}\n\`\`\`\n${context.text}\n\`\`\``)
-    parts.push(`## 시트: ${source.title}\n\`\`\`\n${numbered(source.text)}\n\`\`\``)
-    parts.push(`## 채울 빈칸\n${want}\n\n## 후보 (JSON 객체)`)
+    if (context && context.text.trim()) parts.push(`## Reference: ${context.title}\n\`\`\`\n${context.text}\n\`\`\``)
+    parts.push(`## Sheet: ${source.title}\n\`\`\`\n${numbered(source.text)}\n\`\`\``)
+    parts.push(`## Blanks to fill\n${want}\n\n## Candidates (JSON object)`)
     return [
         { role: 'system' as const, content: system },
         { role: 'user' as const, content: parts.join('\n\n') },

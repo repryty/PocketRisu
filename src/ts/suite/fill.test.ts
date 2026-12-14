@@ -20,10 +20,10 @@ describe('fill prompt and response', () => {
 
     it('lists the blank lines with path and hint, plus context', () => {
         const [, user] = buildFillPrompt({ title: '카이', text }, fields, { title: '설명', text: '## 리나' })
-        expect(user.content).toContain('## 참고: 설명')
+        expect(user.content).toContain('## Reference: 설명')
         expect(user.content).toContain('3| 성격: ???')
-        expect(user.content).toMatch(/- 3행: .*성격/)
-        expect(user.content).toMatch(/- 5행: .*눈 \(안내: \(눈 모양, 색\)\)/)
+        expect(user.content).toMatch(/- line 3: .*성격/)
+        expect(user.content).toMatch(/- line 5: .*눈 \(hint: \(눈 모양, 색\)\)/)
     })
 
     it('keeps only asked lines and cleans candidates', () => {

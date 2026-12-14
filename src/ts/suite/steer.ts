@@ -4,7 +4,7 @@
 
 import { writable } from 'svelte/store'
 
-export const STEER_FORMAT = '(OOC: 바로 앞의 응답만 다음 지시에 맞게 고쳐서 다시 써. 지시: {{slot}})'
+export const STEER_FORMAT = '(OOC: Rewrite only your previous response, following this direction: {{slot}})'
 
 export interface SteerChat { role: 'user', content: string }
 

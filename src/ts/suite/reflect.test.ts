@@ -21,7 +21,7 @@ describe('buildReflectPrompt', () => {
         expect(sys.role).toBe('system')
         expect(user.content).toContain('[desc]')
         expect(user.content).toContain('3| 좋아하는것:')
-        expect(user.content).toMatch(/빈칸: .*3행 좋아하는것/)
+        expect(user.content).toMatch(/Blanks: .*line 3 좋아하는것/)
         expect(user.content).toContain('[lore:0] 카이')
         expect(user.content).not.toContain('[lore:2]')
         expect(user.content).not.toContain('폴더')
