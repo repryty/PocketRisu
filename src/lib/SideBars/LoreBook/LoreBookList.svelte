@@ -4,7 +4,8 @@
     import LoreBookData from "./LoreBookData.svelte";
     import { selectedCharID } from "src/ts/stores.svelte";
     import Sortable from 'sortablejs/modular/sortable.core.esm.js';
-    import { onDestroy, onMount, tick } from "svelte";
+    import { onDestroy, onMount, tick, untrack } from "svelte";
+    import { sheetJump, focusTextareaLine } from "src/ts/suite/jump";
     import { sleep, sortableOptions } from "src/ts/util";
     import { v4 } from "uuid";
     import { notifyError } from "src/ts/alert";
@@ -340,6 +341,39 @@
             openedRefs = new Set(openedRefs) // Trigger reactivity
         }
     }
+
+    // Blank tracker jump to a character lorebook entry: open the entry (or the
+    // folder on the way to it) if this list shows it, then select the line.
+    // A nested folder list picks the request up once the folder opens.
+    $effect(() => {
+        const j = $sheetJump
+        if (!j || j.kind !== 'lore') return
+        untrack(async () => {
+            const charLore = DBState.db.characters[$selectedCharID]?.globalLore
+            const arr = externalLoreBooks ?? (!globalMode && submenu === 0 ? charLore : null)
+            if (!arr || arr !== charLore) return
+            const target = arr[j.index]
+            if (!target) { sheetJump.set(null); return }
+            const visible = (b: loreBook) => (!showFolder && !b.folder) || showFolder === b.folder
+            // Walk up to the ancestor this list shows.
+            let cur: loreBook | undefined = target
+            while (cur && !visible(cur)) {
+                const parentKey = cur.folder
+                cur = arr.find(b => b.mode === 'folder' && b.key === parentKey)
+            }
+            if (!cur) return
+            if (cur !== target) {
+                if (!openedRefs.has(cur)) onOpen(false, cur)
+                return
+            }
+            if (!openedRefs.has(target)) onOpen(true, target)
+            await tick()
+            await new Promise(r => requestAnimationFrame(r))
+            const ta = ele?.querySelector(`[data-risu-idgroup="${idgroup}"][data-risu-idx="${j.index}"] textarea`)
+            if (ta instanceof HTMLTextAreaElement) focusTextareaLine(ta, j.line)
+            sheetJump.set(null)
+        })
+    })
 
     onDestroy(() => {
         if(stb){

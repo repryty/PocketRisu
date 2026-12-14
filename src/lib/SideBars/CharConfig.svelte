@@ -1,6 +1,6 @@
 <script lang="ts">
     import { getActiveHypaV3Preset } from "src/ts/process/memory/memoryPresets";
-    import { untrack } from "svelte";
+    import { tick, untrack } from "svelte";
     import { language } from "../../lang";
     import { tokenizeAccurate } from "../../ts/tokenizer";
     import { saveImage as saveAsset, type character, getCurrentCharacter } from "../../ts/storage/database.svelte";
@@ -39,6 +39,9 @@ import ShButton from "../UI/GUI/ShButton.svelte";
     import { confirmDeleteAllRegex, exportRegex, importRegex } from "src/ts/process/scripts";
     import SliderInput from "../UI/GUI/SliderInput.svelte";
     import SheetPreviewModal from "../Suite/SheetPreviewModal.svelte";
+    import SheetTrackerModal from "../Suite/SheetTrackerModal.svelte";
+    import { findUnfilled } from "src/ts/suite/sheet";
+    import { sheetJump, focusTextareaLine } from "src/ts/suite/jump";
 
     let iconRemoveMode = $state(false)
     let pkgIncludeCharacter = $state(true)
@@ -47,11 +50,47 @@ import ShButton from "../UI/GUI/ShButton.svelte";
     let pkgIncludeInlays = $state(false)
     let viewSubMenu = $state(0)
     let sheetPreviewOpen = $state(false)
+    let sheetTrackerOpen = $state(false)
     let emos:[string, string][] = $state([])
     // Undefined while no character is selected (id -1) or right after deletion —
     // the mobile shell keeps this component mounted in that state, so every
     // effect below and the template bail out instead of crashing on undefined.
     const currentCharacter = $derived(DBState.db.characters[$selectedCharID])
+
+    // Blank tracker count shown on the panel button.
+    const sheetBlankCount = $derived.by(() => {
+        const ch = currentCharacter
+        if (!ch || ch.type !== 'character') return 0
+        const opts = {
+            hintAsEmpty: ch.sheetSuite?.hintAsEmpty ?? true,
+            extraEmptyMarkers: (ch.sheetSuite?.emptyMarkers ?? '').split('\n').map(v => v.trim()).filter(Boolean),
+        }
+        let n = findUnfilled(ch.desc ?? '', opts).length
+        for (const lore of ch.globalLore ?? []) {
+            if (lore.mode !== 'folder') n += findUnfilled(lore.content ?? '', opts).length
+        }
+        return n
+    })
+
+    // A jump from the blank tracker: the description is handled here, a
+    // lorebook entry by LoreBookList once the lorebook tab is shown.
+    $effect(() => {
+        const j = $sheetJump
+        if (!j) return
+        untrack(async () => {
+            if (j.kind === 'lore') {
+                $CharConfigSubMenu = 3
+                return
+            }
+            $CharConfigSubMenu = 0
+            await tick()
+            await new Promise(r => requestAnimationFrame(r))
+            const ta = document.getElementById('sheet-suite-desc')
+            if (ta instanceof HTMLTextAreaElement) focusTextareaLine(ta, j.line)
+            sheetJump.set(null)
+        })
+    })
+
     let iconButtonSize = window.innerWidth > 360 ? 24 as const : 20 as const
     let tokens = $state({
         desc: 0,
@@ -318,7 +357,7 @@ import ShButton from "../UI/GUI/ShButton.svelte";
         <span class="text-textcolor">{language.characterName}</span>
         <ShInput className="mt-2 mb-4" autocomplete="off" placeholder={language.characterName} bind:value={DBState.db.characters[$selectedCharID].name} />
         <span class="text-textcolor">{language.description} <Help key="charDesc"/></span>
-        <TextAreaInput highlight margin="both" autocomplete="off" bind:value={(DBState.db.characters[$selectedCharID] as character).desc}></TextAreaInput>
+        <TextAreaInput highlight margin="both" autocomplete="off" id="sheet-suite-desc" bind:value={(DBState.db.characters[$selectedCharID] as character).desc}></TextAreaInput>
         <span class="text-textcolor2 mb-6 text-sm">{tokens.desc} {language.tokens}</span>
         {#if currentCharacter.type === 'character'}
             {@const ch = currentCharacter as character}
@@ -344,10 +383,17 @@ import ShButton from "../UI/GUI/ShButton.svelte";
                         bind:value={(DBState.db.characters[$selectedCharID] as character).sheetSuite.emptyMarkers}
                     />
                 {/if}
-                <ShButton className="w-full mt-1" onclick={() => { sheetPreviewOpen = true }}>
+                <ShButton className="w-full mt-1" onclick={() => { sheetTrackerOpen = true }}>
+                    <span>{language.sheetSuiteTracker}</span>
+                    <span class="text-textcolor2">{sheetBlankCount}</span>
+                </ShButton>
+                <ShButton className="w-full" onclick={() => { sheetPreviewOpen = true }}>
                     <span>{language.sheetSuitePreview}</span>
                 </ShButton>
             </div>
+            {#if sheetTrackerOpen}
+                <SheetTrackerModal char={ch} onClose={() => { sheetTrackerOpen = false }} />
+            {/if}
             {#if sheetPreviewOpen}
                 <SheetPreviewModal char={ch} onClose={() => { sheetPreviewOpen = false }} />
             {/if}
