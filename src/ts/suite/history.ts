@@ -10,7 +10,7 @@
 import { applyPatch, diffLines, structuredPatch } from 'diff'
 import { v4 } from 'uuid'
 
-export type SheetEditSource = 'manual' | 'fill' | 'revert' | 'rename'
+export type SheetEditSource = 'manual' | 'fill' | 'revert' | 'rename' | 'reflect'
 
 export interface SheetEditTarget {
     kind: 'desc' | 'lore'
@@ -136,8 +136,9 @@ export interface LineStats { added: number, removed: number }
 
 export function lineStats(before: string, after: string): LineStats {
     let added = 0, removed = 0
-    // A trailing newline on both sides keeps the last line from counting as changed.
-    for (const part of diffLines(before + '\n', after + '\n')) {
+    // A trailing newline on both sides keeps the last line from counting as changed;
+    // an empty text has no lines at all.
+    for (const part of diffLines(before ? before + '\n' : '', after ? after + '\n' : '')) {
         if (part.added) added += part.count ?? 0
         else if (part.removed) removed += part.count ?? 0
     }

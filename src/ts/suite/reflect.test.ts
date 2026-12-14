@@ -1,0 +1,85 @@
+import { describe, it, expect } from 'vitest'
+import { buildReflectPrompt, parseReflectResponse, applyToText, chatTranscript, type ReflectProposal } from './reflect'
+
+const char = {
+    name: '리나',
+    desc: '## 리나\n나이: 17\n좋아하는것:\n결점: ???',
+    globalLore: [
+        { comment: '카이', content: '## 카이\n관계: 소꿉친구', mode: 'normal' },
+        { comment: '폴더', content: '', mode: 'folder', key: 'folder:x' },
+        { comment: '학교', content: '위치: 수도', mode: 'normal' },
+    ],
+}
+
+describe('buildReflectPrompt', () => {
+    it('numbers lines, lists blanks, skips folders and includes the chat', () => {
+        const [sys, user] = buildReflectPrompt(char, [
+            { role: 'user', data: '좋아하는 게 뭐야?' },
+            { role: 'char', data: '딸기 케이크!' },
+            { role: 'char', data: 'x', isComment: true },
+        ], '유저')
+        expect(sys.role).toBe('system')
+        expect(user.content).toContain('[desc]')
+        expect(user.content).toContain('3| 좋아하는것:')
+        expect(user.content).toMatch(/빈칸: .*3행 좋아하는것/)
+        expect(user.content).toContain('[lore:0] 카이')
+        expect(user.content).toContain('[lore:2] 학교')
+        expect(user.content).not.toContain('폴더')
+        expect(user.content).toContain('유저: 좋아하는 게 뭐야?')
+        expect(user.content).toContain('리나: 딸기 케이크!')
+        expect(user.content).not.toContain('리나: x')
+    })
+})
+
+describe('chatTranscript', () => {
+    it('keeps the newest messages within the limits', () => {
+        const msgs = Array.from({ length: 10 }, (_, i) => ({ role: i % 2 ? 'char' : 'user', data: `m${i}` }))
+        expect(chatTranscript(msgs, 'c', 'u', 3)).toBe('c: m7\n\nu: m8\n\nc: m9')
+        expect(chatTranscript(msgs, 'c', 'u', 40, 12)).toBe('u: m8\n\nc: m9')
+    })
+})
+
+describe('parseReflectResponse', () => {
+    it('reads a fenced array and validates each proposal', () => {
+        const text = 'sure\n```json\n' + JSON.stringify([
+            { target: 'desc', op: 'replace', line: 3, text: '좋아하는것: 딸기 케이크', reason: '대화' },
+            { target: 'desc', op: 'replace', line: 2, text: '나이: 17' },
+            { target: 'desc', op: 'replace', line: 99, text: 'x' },
+            { target: 'lore:1', op: 'insert', line: 0, text: 'x' },
+            { target: 'lore:0', op: 'insert', line: 2, text: '최근: 다툼' },
+            { target: 'lore:2', op: 'insert', text: '분위기: 엄격' },
+            { op: 'newLore', title: '세라', text: '## 세라\n관계: 라이벌' },
+            { op: 'newLore', title: '', text: 'x' },
+            'junk',
+        ]) + '\n```'
+        const p = parseReflectResponse(text, char)!
+        expect(p.map((x) => [x.op, x.target && (x.target.kind === 'desc' ? 'desc' : x.target.index), x.line])).toEqual([
+            ['replace', 'desc', 3], ['insert', 0, 2], ['insert', 2, null], ['newLore', null, null],
+        ])
+        expect(p[0].old).toBe('좋아하는것:')
+        expect(p.map((x) => x.id)).toEqual([0, 1, 2, 3])
+    })
+    it('returns null without an array and [] for an empty one', () => {
+        expect(parseReflectResponse('반영할 것 없음', char)).toBeNull()
+        expect(parseReflectResponse('[]', char)).toEqual([])
+    })
+})
+
+describe('applyToText', () => {
+    const P = (p: Partial<ReflectProposal>): ReflectProposal => ({ id: 0, target: { kind: 'desc' }, op: 'replace', line: null, text: '', ...p })
+    it('applies replaces and inserts against the original numbering', () => {
+        const r = applyToText('a\nb\nc', [
+            P({ id: 1, op: 'replace', line: 2, old: 'b', text: 'B' }),
+            P({ id: 2, op: 'insert', line: 0, text: 'top' }),
+            P({ id: 3, op: 'insert', line: 2, text: 'after b\nmore' }),
+            P({ id: 4, op: 'insert', line: null, text: 'end' }),
+            P({ id: 5, op: 'replace', line: 3, old: 'c', text: '' }),
+        ])
+        expect(r.text).toBe('top\na\nB\nafter b\nmore\nend')
+        expect(r.applied).toEqual([1, 2, 3, 4, 5])
+    })
+    it('skips a replace whose line changed', () => {
+        const r = applyToText('a\nchanged', [P({ id: 1, op: 'replace', line: 2, old: 'b', text: 'B' })])
+        expect(r).toEqual({ text: 'a\nchanged', applied: [] })
+    })
+})

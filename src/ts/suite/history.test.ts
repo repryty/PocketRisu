@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, it, test } from 'vitest'
 import { applyRevert, ensureBaseline, flushHistory, lineStats, planRevert, recordWrite, type CharLike } from './history'
 
 function makeChar(): CharLike {
@@ -130,4 +130,11 @@ describe('revert', () => {
 
 test('line stats', () => {
     expect(lineStats('a\nb\nc', 'a\nB\nc\nd')).toEqual({ added: 2, removed: 1 })
+})
+
+describe('lineStats on empty text', () => {
+    it('counts a new entry as added lines only', () => {
+        expect(lineStats('', 'a\nb')).toEqual({ added: 2, removed: 0 })
+        expect(lineStats('a', '')).toEqual({ added: 0, removed: 1 })
+    })
 })

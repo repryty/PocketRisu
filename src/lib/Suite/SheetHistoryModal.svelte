@@ -112,6 +112,8 @@
                             <span class="rounded bg-violet-500/15 text-violet-300 px-1.5 text-xs shrink-0">{language.sheetSuiteSourceRevert}</span>
                         {:else if e.source === 'rename'}
                             <span class="rounded bg-emerald-500/15 text-emerald-300 px-1.5 text-xs shrink-0">{language.sheetSuiteSourceRename}</span>
+                        {:else if e.source === 'reflect'}
+                            <span class="rounded bg-amber-500/15 text-amber-300 px-1.5 text-xs shrink-0">{language.sheetSuiteSourceReflect}</span>
                         {/if}
                         <span class="text-xs tabular-nums shrink-0 w-14 text-right">
                             {#if stats.added}<span class="text-emerald-400">+{stats.added}</span>{/if}
