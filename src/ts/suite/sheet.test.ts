@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { analyzeSheet, fillField, findUnfilled, isBlankValue, sheetOptionsFromSettings, stripBlankFields } from './sheet'
+import { analyzeSheet, fillField, findUnfilled, hasSheetKeep, isBlankValue, sanitizeSheetSettings, sheetOptionsFromSettings, stripBlankFields } from './sheet'
 
 const s = (t: string) => stripBlankFields(t)
 
@@ -180,4 +180,27 @@ describe('fillField', () => {
 
 test('markers split on commas and newlines', () => {
     expect(sheetOptionsFromSettings({ emptyMarkers: 'N/A, XXX\n없음 ' }).extraEmptyMarkers).toEqual(['N/A', 'XXX', '없음'])
+})
+
+describe('@@sheet_keep', () => {
+    const tpl = '@@sheet_keep\n@@depth 0\n[상태창 형식]\n위치:\nHP:'
+    test('detected only among the leading decorator lines', () => {
+        expect(hasSheetKeep(tpl)).toBe(true)
+        expect(hasSheetKeep('@@depth 0\n@@sheet_keep\n이름:')).toBe(true)
+        expect(hasSheetKeep('이름:\n@@sheet_keep')).toBe(false)
+        expect(hasSheetKeep('@@sheet_keeper\n이름:')).toBe(false)
+    })
+    test('nothing is stripped or tracked', () => {
+        expect(stripBlankFields(tpl)).toBe(tpl)
+        expect(findUnfilled(tpl)).toEqual([])
+    })
+})
+
+describe('imported settings', () => {
+    test('wrong types do not throw', () => {
+        expect(sanitizeSheetSettings({ stripBlank: 'yes', emptyMarkers: ['없음?', 3], hintAsEmpty: false })).toEqual({ emptyMarkers: '없음?', hintAsEmpty: false })
+        expect(sanitizeSheetSettings([1])).toBeUndefined()
+        expect(sheetOptionsFromSettings({ emptyMarkers: ['x'] as unknown as string }).extraEmptyMarkers).toEqual(['x'])
+        expect(sheetOptionsFromSettings({ emptyMarkers: 5 as unknown as string }).extraEmptyMarkers).toEqual([])
+    })
 })

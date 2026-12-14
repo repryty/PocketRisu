@@ -60,6 +60,8 @@
     })
 
     // Korean spelling when there is one; otherwise the original for the user to adjust.
+    /** A foreign name with no Korean spelling available: shown as written. */
+    const untransliterated = (n: GeneratedName) => display(n) === original(n) && !/^[\uAC00-\uD7A3 ]+$/.test(display(n))
     const display = (n: GeneratedName) => (withSurname ? (n.hangul ?? n.name) : (n.given_hangul ?? n.given))
     const original = (n: GeneratedName) => (withSurname ? n.name : n.given)
 
@@ -120,7 +122,7 @@
 <div class="fixed inset-0 z-50 bg-black/50 flex justify-center items-center p-2 sm:p-6" role="presentation" onclick={onClose}>
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="bg-darkbg border border-darkborderc rounded-md w-full max-w-xl max-h-full flex flex-col break-keep" onclick={(e) => e.stopPropagation()}>
+    <div class="sheet-suite bg-darkbg border border-darkborderc rounded-md w-full max-w-xl max-h-full flex flex-col break-keep" onclick={(e) => e.stopPropagation()}>
         <div class="flex items-center gap-2 px-4 py-3 border-b border-darkborderc">
             <h2 class="text-xl font-bold text-textcolor">{language.sheetSuiteRename}</h2>
             <div class="flex-1"></div>
@@ -128,12 +130,12 @@
         </div>
 
         <div class="px-4 py-3 flex flex-col gap-3 border-b border-darkborderc">
-            <div class="flex items-end gap-2">
+            <div class="flex flex-col sm:flex-row sm:items-end gap-2">
                 <label class="flex-1 min-w-0 flex flex-col gap-1">
                     <span class="text-xs text-textcolor2">{language.sheetSuiteRenameFrom}</span>
                     <input class="sheet-rename-from bg-darkbutton border border-darkborderc focus:border-borderc rounded px-2 py-1.5 text-textcolor outline-hidden" bind:value={keyword} oninput={() => { message = null }} />
                 </label>
-                <ArrowRightIcon size={18} class="text-textcolor2 mb-2 shrink-0" />
+                <ArrowRightIcon size={18} class="text-textcolor2 mb-2 shrink-0 hidden sm:block" />
                 <label class="flex-1 min-w-0 flex flex-col gap-1">
                     <span class="text-xs text-textcolor2">{language.sheetSuiteRenameTo}</span>
                     <input class="sheet-rename-to bg-darkbutton border border-darkborderc focus:border-borderc rounded px-2 py-1.5 text-textcolor outline-hidden" bind:value={name} oninput={() => { message = null }} />
@@ -145,12 +147,12 @@
                     <span class="text-xs text-textcolor2 mr-1">{language.sheetSuiteRenameCandidates}</span>
                     <div class="flex rounded border border-darkborderc overflow-hidden">
                         {#each REGIONS as r (r.id)}
-                            <button class="px-2 py-0.5" class:bg-selected={region === r.id} class:text-textcolor={region === r.id} class:text-textcolor2={region !== r.id} onclick={() => { region = r.id }}>{r.label}</button>
+                            <button class="px-2 py-1 sm:py-0.5" class:bg-selected={region === r.id} class:text-textcolor={region === r.id} class:text-textcolor2={region !== r.id} onclick={() => { region = r.id }}>{r.label}</button>
                         {/each}
                     </div>
                     <div class="flex rounded border border-darkborderc overflow-hidden">
                         {#each GENDERS as g (g.id)}
-                            <button class="px-2 py-0.5" class:bg-selected={gender === g.id} class:text-textcolor={gender === g.id} class:text-textcolor2={gender !== g.id} onclick={() => { gender = g.id }}>{g.label}</button>
+                            <button class="px-2 py-1 sm:py-0.5" class:bg-selected={gender === g.id} class:text-textcolor={gender === g.id} class:text-textcolor2={gender !== g.id} onclick={() => { gender = g.id }}>{g.label}</button>
                         {/each}
                     </div>
                     <label class="flex items-center gap-1 text-textcolor2 ml-1 cursor-pointer">
@@ -170,13 +172,16 @@
                             class:border-borderc={name === display(c)}
                             class:bg-selected={name === display(c)}
                             class:border-darkborderc={name !== display(c)}
-                            class:italic={display(c) === original(c) && !/^[\uAC00-\uD7A3 ]+$/.test(display(c))}
-                            class:text-textcolor2={display(c) === original(c) && !/^[\uAC00-\uD7A3 ]+$/.test(display(c))}
+                            class:italic={untransliterated(c)}
+                            class:text-textcolor2={untransliterated(c)}
                             title={`${display(c) === original(c) ? '' : original(c) + ' · '}${c.country_name}`}
                             onclick={() => { name = display(c); message = null }}
                         >{display(c)}</button>
                     {/each}
                 </div>
+                {#if candidates.some((c) => untransliterated(c))}
+                    <span class="text-xs text-textcolor2"><span class="italic">Aa</span> = {language.sheetSuiteRenameNoHangul}</span>
+                {/if}
             </div>
 
             <div class="flex items-center gap-3 text-sm flex-wrap">
@@ -202,7 +207,7 @@
                         <span class="rounded-full bg-white/10 text-textcolor px-1.5 text-xs tabular-nums">{c.count}</span>
                     </div>
                     {#each snippets(c) as s, si (si)}
-                        <div class="text-sm text-textcolor2 leading-relaxed break-all">{s.pre}<span class="text-rose-300 line-through decoration-rose-400/60">{s.old}</span><span class="text-emerald-300 font-semibold">{s.neu}</span>{s.post}</div>
+                        <div class="text-sm text-textcolor2 leading-relaxed break-all">{s.pre}<span class="rounded bg-rose-500/15 px-0.5 text-rose-300 line-through decoration-rose-400/60">{s.old}</span><span class="mx-0.5 text-xs text-textcolor2">→</span><span class="rounded bg-emerald-500/15 px-0.5 text-emerald-300 font-semibold">{s.neu}</span>{s.post}</div>
                     {/each}
                     {#if c.spans.length > MAX_SNIPPETS}
                         <div class="text-xs text-textcolor2">+{c.spans.length - MAX_SNIPPETS}</div>

@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { CompassIcon, XIcon } from "@lucide/svelte"
+    import { WandSparklesIcon, XIcon } from "@lucide/svelte"
     import { onMount } from "svelte"
     import { language } from "src/lang"
     import { recentSteers, rememberSteer } from "src/ts/suite/steer"
@@ -26,7 +26,7 @@
 
 <div class="sheet-steer-box mt-2 rounded-md border border-darkborderc bg-darkbg/80 p-2 flex flex-col gap-1.5 break-keep">
     <div class="flex items-center gap-1.5 text-xs text-textcolor2">
-        <CompassIcon size={14} />
+        <WandSparklesIcon size={14} />
         <span>{language.sheetSuiteSteerTitle}</span>
         <div class="flex-1"></div>
         <button class="p-0.5 hover:text-textcolor" onclick={onClose} aria-label="close"><XIcon size={14} /></button>

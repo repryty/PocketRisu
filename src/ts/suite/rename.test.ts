@@ -110,3 +110,34 @@ describe('planRename', () => {
         expect(planRename(c, null, '서연', ' ', new Set(['bot']))).toEqual([])
     })
 })
+
+describe('replaceKeyword: word boundaries and ㄹ batchim (review)', () => {
+    const r = (t: string, k: string, n: string) => replaceKeyword(t, k, n).text
+    it.each([
+        ['카이로에 갔다', '카이', '서연', '카이로에 갔다'],
+        ['유나리가 왔다', '유나', '서연', '유나리가 왔다'],
+        ['민수와 민', '민', '하늘', '민수와 하늘'],
+        ['카이다운 말', '카이', '서연', '카이다운 말'],
+        ['가을로 간다', '가을', '서연', '서연으로 간다'],
+        ['가을로서 말한다', '가을', '유나', '유나로서 말한다'],
+        ['가을으로 간다', '가을', '서연', '가을으로 간다'],
+        ['카이로 간다', '카이', '서연', '서연으로 간다'],
+        ['카이였다.', '카이', '서연', '서연이었다.'],
+        ['카이라고 했다', '카이', '서연', '서연이라고 했다'],
+        ['카이에게서 받았다', '카이', '서연', '서연에게서 받았다'],
+        ['카이와는 달라', '카이', '서연', '서연과는 달라'],
+        ['지훈이에게 말했다', '지훈', '유나', '유나에게 말했다'],
+        ['카이다.', '카이', '서연', '서연이다.'],
+    ])('%s (%s→%s)', (t, k, n, want) => expect(r(t, k, n)).toBe(want))
+})
+
+describe('planRename: chat swipes', () => {
+    it('keeps the shown swipe in step with data and renames other swipes', () => {
+        const msg = { role: 'char', data: '카이가 왔다', swipes: ['카이는 잤다', '카이가 왔다'], swipeId: 1 }
+        const char = { desc: '', personality: '', scenario: '', firstMessage: '', alternateGreetings: [], exampleMessage: '', globalLore: [] }
+        const plan = planRename(char, [msg], '카이', '서연', new Set(['chat'] as const))
+        expect(plan.map((c) => c.title)).toEqual(['1', '1 · 1/2'])
+        plan.forEach((c) => c.apply())
+        expect(msg).toMatchObject({ data: '서연이 왔다', swipes: ['서연은 잤다', '서연이 왔다'] })
+    })
+})

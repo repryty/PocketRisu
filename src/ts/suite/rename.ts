@@ -19,33 +19,57 @@ const COPULA: [string, string][] = [
 ]
 
 // Particles that do not change with the final consonant.
-const INVARIANT = ['도', '의', '만', '에게', '한테', '께', '처럼', '보다', '까지', '부터', '마저', '조차', '에', '하고', '밖에']
+const INVARIANT = ['도', '의', '만', '에게', '에서', '한테', '께', '께서', '처럼', '보다', '까지', '부터', '마저', '조차', '에', '하고', '밖에']
 
 // A keyword glued to a preceding letter is part of another word (스카이 ≠ 카이).
 const WORD_CHAR = /[\p{L}\p{N}_]/u
+// What may follow a closed particle inside the same word (지훈과는, 지훈에게서, 지훈로도).
+const TRAILING = ['는', '은', '도', '만', '서', '의', '요', '나']
 
 function escapeRe(s: string) {
     return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-interface Particle { form: string, pick: (name: string) => string }
+interface Particle {
+    form: string
+    pick: (name: string) => string
+    /** A stem that verb endings attach to (지훈이었다, 지훈이라고): anything may follow. */
+    open?: boolean
+}
 
-/** The particle forms that are grammatical after a word with/without a final consonant, longest first. */
-function particleTable(batchim: boolean): Particle[] {
-    const probe = batchim ? '각' : '가'
+const OPEN_JOSA = new Set<JosaOption>(['이라/라', '이에요/예요'])
+
+/** The particle forms grammatical after `word`, longest first. ㄹ-final words take 로, not 으로. */
+function particleTable(word: string): Particle[] {
+    const batchim = hasBatchim(word)
     const out: Particle[] = JOSA_OPTIONS.map((option) => ({
-        form: josa.pick(probe, option),
+        form: josa.pick(word, option),
         pick: (name: string) => josa.pick(name, option),
+        open: OPEN_JOSA.has(option),
     }))
     for (const [b, v] of COPULA) {
-        out.push({ form: batchim ? b : v, pick: (name: string) => (hasBatchim(name) ? b : v) })
+        // Only the 었/여 stems take endings; 다/고/지… end the word.
+        out.push({ form: batchim ? b : v, pick: (name: string) => (hasBatchim(name) ? b : v), open: b === '이었' || b === '이여' })
     }
+    for (const f of INVARIANT) out.push({ form: f, pick: () => f })
     return out.sort((a, b) => b.form.length - a.form.length)
 }
 
-const TABLE = { true: particleTable(true), false: particleTable(false) }
 // What can follow the diminutive 이 (서연이가, 서연이도): any post-vowel particle.
-const AFTER_DIMINUTIVE = [...TABLE.false.map((p) => p.form), ...INVARIANT]
+const AFTER_DIMINUTIVE = particleTable('가')
+
+function endsWord(text: string, at: number): boolean {
+    return at >= text.length || !WORD_CHAR.test(text[at])
+}
+
+function particleAt(text: string, at: number, table: Particle[]): Particle | null {
+    for (const p of table) {
+        if (!text.startsWith(p.form, at)) continue
+        const after = at + p.form.length
+        if (p.open || endsWord(text, after) || TRAILING.some((t) => text.startsWith(t, after) && endsWord(text, after + t.length))) return p
+    }
+    return null
+}
 
 /** One replaced spot: `start`/`end` index the original text (particle included). */
 export interface ReplaceSpan { start: number, end: number, replacement: string }
@@ -54,12 +78,13 @@ export interface ReplaceResult { text: string, count: number, spans?: ReplaceSpa
 /**
  * Replace each standalone `keyword` in `text` with `name`, re-picking the particle
  * right after it for `name` (서연이 → 유나가, 유나를 → 지은을, 서연이가 → 유나가,
- * 서연이었다 → 유나였다).
+ * 서연이었다 → 유나였다). A keyword followed by letters that are not a particle is
+ * part of another word and left alone (카이로에, 민수 for 민).
  */
 export function replaceKeyword(text: string, keyword: string, name: string): ReplaceResult {
     if (!text || !keyword || keyword === name) return { text, count: 0 }
     const kb = hasBatchim(keyword)
-    const particles = TABLE[String(kb) as 'true' | 'false']
+    const particles = particleTable(keyword)
     const re = new RegExp(escapeRe(keyword), 'g')
     let count = 0
     let out = ''
@@ -71,17 +96,20 @@ export function replaceKeyword(text: string, keyword: string, name: string): Rep
         let end = start + keyword.length
         if (start > 0 && WORD_CHAR.test(text[start - 1])) continue
         let replacement = name
-        const p = particles.find((p) => text.startsWith(p.form, end))
+        const p = particleAt(text, end, particles)
+        const dim = kb && text[end] === '이' ? particleAt(text, end + 1, AFTER_DIMINUTIVE) : null
         if (p && p.form.length > 1) {
             replacement += p.pick(name)
             end += p.form.length
-        } else if (kb && text[end] === '이' && AFTER_DIMINUTIVE.some((f) => text.startsWith(f, end + 1))) {
+        } else if (dim) {
             // Diminutive 이: kept after a consonant, dropped after a vowel.
             if (hasBatchim(name)) replacement += '이'
             end += 1
         } else if (p) {
             replacement += p.pick(name)
             end += p.form.length
+        } else if (!endsWord(text, end)) {
+            continue
         }
         out += text.slice(last, start) + replacement
         spans.push({ start, end, replacement })
@@ -127,7 +155,7 @@ export interface RenameChange {
 }
 
 interface LoreLike { key: string, secondkey: string, comment: string, content: string, mode: string }
-interface MessageLike { data: string, role: string }
+interface MessageLike { data: string, role: string, swipes?: string[], swipeId?: number }
 export interface RenameCharLike {
     desc: string, personality: string, scenario: string, firstMessage: string,
     alternateGreetings: string[], exampleMessage: string, globalLore: LoreLike[]
@@ -170,7 +198,16 @@ export function planRename(
     }
     if (scopes.has('chat') && messages) {
         messages.forEach((msg, i) => {
-            push('chat', 'chat', msg.data, (v) => { msg.data = v }, String(i + 1))
+            const cur = msg.swipes && msg.swipeId !== undefined && msg.swipes[msg.swipeId] !== undefined ? msg.swipeId : -1
+            // The shown swipe mirrors msg.data; keep both in step so swiping back does not restore the old name.
+            push('chat', 'chat', msg.data, (v) => {
+                msg.data = v
+                if (cur >= 0) msg.swipes![cur] = v
+            }, String(i + 1))
+            msg.swipes?.forEach((sw, k) => {
+                if (k === cur) return
+                push('chat', 'chat', sw, (v) => { msg.swipes![k] = v }, `${i + 1} · ${k + 1}/${msg.swipes!.length}`)
+            })
         })
     }
     return out

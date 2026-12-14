@@ -43,6 +43,7 @@ import { isMobile } from 'src/ts/platform'
     import Button from '../UI/GUI/Button.svelte';
     import PluginDefinedIcon from '../Others/PluginDefinedIcon.svelte';
     import ChatLoadingSkeleton from './ChatLoadingSkeleton.svelte';
+    import { forgetSteerTargets } from 'src/ts/suite/steer';
 
     const loadPlaygroundMenu = () => import('../Playground/PlaygroundMenu.svelte').then(m => m.default);
 
@@ -511,7 +512,9 @@ import { isMobile } from 'src/ts/platform'
         const originalMessages = safeStructuredClone(startChat.message)
         openMenu = false
 
-        const generated = await sendChatMain(false, steer)
+        const generated = await sendChatMain(false, steer, targetId)
+        // Finished here (merged or rolled back below): recovery has nothing to fold.
+        if (targetId) forgetSteerTargets(targetId)
 
         const target = DBState.db.characters.find((c) => c.chaId === charId)?.chats.find((c) => c.id === chatId)
         if (!target || target._placeholder) return
@@ -522,7 +525,9 @@ import { isMobile } from 'src/ts/platform'
         }
         const msgs = target.message
         const originalIds = new Set(originalMessages.map((m) => m.chatId).filter(Boolean))
-        const newIdx = msgs.findLastIndex((m) => m.role === 'char' && m.chatId && !originalIds.has(m.chatId))
+        // A trigger resend can add more than one reply: the last is the result, the rest are dropped.
+        const newIdxs = msgs.flatMap((m, i) => (m.role === 'char' && m.chatId && !originalIds.has(m.chatId) ? [i] : []))
+        const newIdx = newIdxs.length ? newIdxs[newIdxs.length - 1] : -1
         const oldIdx = msgs.findIndex((m) => m.chatId === targetId)
         // Failed (sendChat may have appended its error to the old reply) or the chat moved: put it back.
         if (!generated || newIdx < 0 || oldIdx < 0) {
@@ -537,7 +542,7 @@ import { isMobile } from 'src/ts/platform'
         old.swipeId = swipes.length - 1
         old.data = fresh.data
         if (fresh.generationInfo) old.generationInfo = fresh.generationInfo
-        msgs.splice(newIdx, 1)
+        for (const i of newIdxs.reverse()) msgs.splice(i, 1)
         target.message = msgs
         DBState.db.characters[$selectedCharID].reloadKeys += 1
     }
@@ -684,7 +689,7 @@ import { isMobile } from 'src/ts/platform'
     // switch because currentChatGenKey reads the selected char/chatPage.
     let currentChatGenerating = $derived($generationStates.has(currentChatGenKey()))
 
-    async function sendChatMain(continued:boolean = false, steer?:string) {
+    async function sendChatMain(continued:boolean = false, steer?:string, steerTarget?:string) {
 
         messageInput = ''
         const genKey = currentChatGenKey()
@@ -703,6 +708,7 @@ import { isMobile } from 'src/ts/platform'
                 signal:abortController.signal,
                 continue:continued,
                 steer,
+                steerTarget,
             })
         } catch (error) {
             console.error(error)

@@ -45,12 +45,12 @@
 <div class="fixed inset-0 z-50 bg-black/50 flex justify-center items-center p-2 sm:p-6" role="presentation" onclick={onClose}>
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="bg-darkbg border border-darkborderc rounded-md w-full max-w-3xl max-h-full flex flex-col break-keep" onclick={(e) => e.stopPropagation()}>
+    <div class="sheet-suite bg-darkbg border border-darkborderc rounded-md w-full max-w-3xl max-h-full flex flex-col break-keep" onclick={(e) => e.stopPropagation()}>
         <div class="flex items-center gap-2 px-4 py-3 border-b border-darkborderc">
             <h2 class="text-xl font-bold text-textcolor">{language.sheetSuitePreviewTitle}</h2>
             <SheetHint text={language.sheetSuitePreviewHint} />
             {#if totalRemoved > 0}
-                <span class="rounded-full bg-red-500/15 text-red-300 px-2 text-sm font-semibold tabular-nums">{language.sheetSuiteRemovedLines.replace('{n}', String(totalRemoved))}</span>
+                <span class="rounded-full bg-white/10 text-textcolor px-2 text-sm font-semibold tabular-nums">{language.sheetSuiteRemovedLines.replace('{n}', String(totalRemoved))}</span>
             {/if}
             <div class="flex-1"></div>
             <button
@@ -96,7 +96,7 @@
                         {#if isCollapsed}<ChevronRightIcon size={16} class="text-textcolor2 shrink-0" />{:else}<ChevronDownIcon size={16} class="text-textcolor2 shrink-0" />{/if}
                         <span class="font-semibold text-textcolor truncate flex-1">{entry.title}</span>
                         {#if entry.result.removedCount > 0}
-                            <span class="text-xs font-semibold text-red-300 tabular-nums shrink-0">{language.sheetSuiteRemovedLines.replace('{n}', String(entry.result.removedCount))}</span>
+                            <span class="text-xs font-semibold text-textcolor2 tabular-nums shrink-0">{language.sheetSuiteRemovedLines.replace('{n}', String(entry.result.removedCount))}</span>
                         {:else}
                             <span class="text-xs text-textcolor2 shrink-0">{language.sheetSuiteNoChange}</span>
                         {/if}

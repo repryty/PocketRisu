@@ -1,6 +1,6 @@
 <script lang="ts">
     import { reissueMessageIds } from "src/ts/chatClone";
-    import { ArrowLeft, ArrowLeftRightIcon, ArrowRight, BookmarkIcon, BotIcon, CompassIcon, CopyIcon, PowerOff, GitBranch, HamburgerIcon, LanguagesIcon, MenuIcon, PencilIcon, RefreshCcwIcon, SplitIcon, TrashIcon, UserIcon, Volume2Icon, Scissors, EyeOff } from "@lucide/svelte"
+    import { ArrowLeft, ArrowLeftRightIcon, ArrowRight, BookmarkIcon, BotIcon, WandSparklesIcon, CopyIcon, PowerOff, GitBranch, HamburgerIcon, LanguagesIcon, MenuIcon, PencilIcon, RefreshCcwIcon, SplitIcon, TrashIcon, UserIcon, Volume2Icon, Scissors, EyeOff } from "@lucide/svelte"
     import { aiLawApplies, changeChatTo, foldChatToMessage, getFileSrc, createChatCopyName } from "src/ts/globalApi.svelte"
     import { ColorSchemeTypeStore } from "src/ts/gui/colorscheme"
     import { MediaQuery } from "svelte/reactivity"
@@ -1028,8 +1028,8 @@
             }}>
                 <RefreshCcwIcon size={20}/>
             </button>
-            <button class="flex items-center shrink-0 hover:text-primary transition-colors button-icon-steer" class:text-primary={steerOpen} class:dyna-icon={rerollIcon === 'dynamic' || rerollIcon === 'force'} class:force-show={rerollIcon === 'force'} title={language.sheetSuiteSteer} aria-label={language.sheetSuiteSteer} onclick={() => { steerOpen = !steerOpen }}>
-                <CompassIcon size={20}/>
+            <button class="flex items-center shrink-0 hover:text-primary transition-colors button-icon-steer" class:text-primary={steerOpen} class:dyna-icon={rerollIcon === 'dynamic' || rerollIcon === 'force'} class:force-show={rerollIcon === 'force'} title={language.sheetSuiteSteer} aria-label={language.sheetSuiteSteer} onclick={(e) => { steerOpen = !steerOpen; e.currentTarget.blur() }}>
+                <WandSparklesIcon size={20}/>
             </button>
         {/if}
     {/if}

@@ -152,7 +152,7 @@ export function parseReflectResponse(text: string, char: ReflectCharLike): Refle
  * were made against; a replace whose line no longer matches `old` is skipped.
  * Returns the new text and the ids that were applied.
  */
-export function applyToText(text: string, proposals: ReflectProposal[]): { text: string, applied: number[] } {
+export function applyToText(text: string, proposals: ReflectProposal[]): { text: string, applied: number[], rebase: (p: ReflectProposal) => ReflectProposal } {
     const lines = text.split('\n')
     const replace = new Map<number, ReflectProposal>()
     const inserts = new Map<number, ReflectProposal[]>()
@@ -171,13 +171,26 @@ export function applyToText(text: string, proposals: ReflectProposal[]): { text:
         }
     }
     const out: string[] = []
+    // start[k]: output length before old line k (1-based); after[k]: after line k and its inserts (k = 0: the top).
+    const start: number[] = []
+    const after: number[] = []
     const emitInserts = (at: number) => { for (const p of inserts.get(at) ?? []) out.push(...p.text.split('\n')) }
     emitInserts(0)
+    after[0] = out.length
     lines.forEach((l, i) => {
+        start[i + 1] = out.length
         const r = replace.get(i + 1)
         if (!r) out.push(l)
         else if (r.text !== '') out.push(...r.text.split('\n'))
         emitInserts(i + 1)
+        after[i + 1] = out.length
     })
-    return { text: out.join('\n'), applied }
+    /** A proposal not applied now, renumbered against the new text (a replaced line keeps its number but no longer matches `old`). */
+    const rebase = (p: ReflectProposal): ReflectProposal => {
+        if (p.line === null || p.op === 'newLore') return p
+        if (p.op === 'replace') return start[p.line] === undefined ? p : { ...p, line: start[p.line] + 1 }
+        const at = Math.min(p.line, lines.length)
+        return { ...p, line: after[at] }
+    }
+    return { text: out.join('\n'), applied, rebase }
 }

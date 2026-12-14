@@ -45,6 +45,12 @@
         }
     })
     const chosenTokens = $derived(chosenIdx.reduce((a, i) => a + (tokens[i] ?? 0), 0))
+    // The sheets go along with the messages: show their share of the cost too.
+    let sheetTokens = $state<number | null>(null)
+    tokenize(untrack(() => reflectSources(char).map((s) => s.text).join('\n'))).then((n) => { sheetTokens = n }).catch(() => {})
+    function pickRecent(n: number) {
+        for (const [k, { i }] of candidates.entries()) chosen[i] = k < n
+    }
     const preview = (t: string) => t.replace(/\s+/g, ' ').trim()
 
     async function run() {
@@ -125,6 +131,7 @@
         if (!chosen.length) return
         let applied = 0
         let skipped = 0
+        const rebased = new Map<number, ReflectProposal>()
         recordWrite(char, 'reflect', () => {
             for (const g of groups) {
                 const items = g.items.filter((p) => picked[p.id])
@@ -145,9 +152,12 @@
                 writeTarget(g.target, r.text)
                 applied += r.applied.length
                 skipped += items.length - r.applied.length
+                // The proposals left unpicked stay usable: renumber them against the new text.
+                snapshot.set(g.key, r.text)
+                for (const p of g.items) if (!picked[p.id]) rebased.set(p.id, r.rebase(p))
             }
         })
-        proposals = proposals.filter((p) => !picked[p.id])
+        proposals = proposals.filter((p) => !picked[p.id]).map((p) => rebased.get(p.id) ?? p)
         message = language.sheetSuiteReflectApplied.replace('{n}', String(applied))
             + (skipped ? ' ' + language.sheetSuiteReflectSkipped.replace('{n}', String(skipped)) : '')
     }
@@ -156,7 +166,7 @@
 <div class="fixed inset-0 z-50 bg-black/50 flex justify-center items-center p-2 sm:p-6" role="presentation" onclick={close}>
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="bg-darkbg border border-darkborderc rounded-md w-full max-w-2xl max-h-full flex flex-col break-keep" onclick={(e) => e.stopPropagation()}>
+    <div class="sheet-suite bg-darkbg border border-darkborderc rounded-md w-full max-w-2xl max-h-full flex flex-col break-keep" onclick={(e) => e.stopPropagation()}>
         <div class="flex items-center gap-2 px-4 py-3 border-b border-darkborderc">
             <h2 class="text-xl font-bold text-textcolor">{language.sheetSuiteReflectTitle}</h2>
             {#if phase === 'ready' && proposals.length}
@@ -171,7 +181,11 @@
                 <div class="rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 px-3 py-2 text-sm">{message}</div>
             {/if}
             {#if phase === 'idle'}
-                <p class="text-textcolor2 text-sm">{language.sheetSuiteReflectIntro}</p>
+                <div class="flex items-center gap-2 flex-wrap">
+                    <p class="text-textcolor2 text-sm flex-1 min-w-48">{language.sheetSuiteReflectIntro}</p>
+                    <button class="rounded border border-darkborderc px-2 py-0.5 text-xs text-textcolor2 hover:text-textcolor" onclick={() => pickRecent(5)}>{language.sheetSuiteReflectPickRecent.replace('{n}', '5')}</button>
+                    <button class="rounded border border-darkborderc px-2 py-0.5 text-xs text-textcolor2 hover:text-textcolor" onclick={() => pickRecent(0)}>{language.sheetSuiteReflectPickNone}</button>
+                </div>
                 <div class="border border-darkborderc rounded-md divide-y divide-white/5">
                     {#each candidates.slice(0, shown) as { m, i } (i)}
                         <label class="sheet-reflect-msg flex items-start gap-2.5 px-3 py-2 cursor-pointer hover:bg-selected/20" class:sheet-picked={chosen[i]}>
@@ -202,6 +216,9 @@
                     <span class="text-textcolor2 text-sm py-6 text-center">{language.sheetSuiteReflectNone}</span>
                 {/if}
             {:else}
+                {#if message}
+                    <div class="text-xs font-semibold text-textcolor2">{language.sheetSuiteReflectRemaining.replace('{n}', String(proposals.length))}</div>
+                {/if}
                 {#each groups as g (g.key)}
                     <section>
                         <div class="font-semibold text-textcolor mb-1.5 truncate">{g.title}</div>
@@ -222,7 +239,7 @@
                                             <div class="text-emerald-300 whitespace-pre-wrap break-all">{p.text}</div>
                                         {/if}
                                         {#if p.reason}
-                                            <div class={"text-xs text-textcolor2 " + (p.op === 'newLore' ? '' : 'pl-10')}>{p.reason}</div>
+                                            <div class={"text-xs text-textcolor2 italic " + (p.op === 'newLore' ? '' : 'pl-10')}><span class="not-italic font-semibold">{language.sheetSuiteReflectReason}</span> {p.reason}</div>
                                         {/if}
                                     </div>
                                 </label>
@@ -235,7 +252,7 @@
 
         <div class="flex items-center gap-2 px-4 py-3 border-t border-darkborderc">
             {#if phase === 'idle'}
-                <span class="text-xs text-textcolor2 flex-1 tabular-nums">{language.sheetSuiteReflectPicked.replace('{n}', String(chosenIdx.length)).replace('{t}', chosenTokens.toLocaleString())}</span>
+                <span class="text-xs text-textcolor2 flex-1 tabular-nums">{language.sheetSuiteReflectPicked.replace('{n}', String(chosenIdx.length)).replace('{t}', chosenTokens.toLocaleString())}{#if sheetTokens !== null}{' ' + language.sheetSuiteReflectSheetTokens.replace('{t}', sheetTokens.toLocaleString())}{/if}</span>
                 <button class="sheet-reflect-run flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold bg-borderc text-white disabled:opacity-40" disabled={chosenIdx.length === 0} onclick={run}>
                     <SparklesIcon size={15} />{language.sheetSuiteReflectRun}
                 </button>
@@ -246,10 +263,12 @@
                 <button class="rounded-md px-3 py-1.5 text-sm text-textcolor2 hover:text-textcolor border border-darkborderc" onclick={() => { phase = 'idle'; message = null }}>{language.sheetSuiteReflectRepick}</button>
                 <button class="rounded-md px-3 py-1.5 text-sm text-textcolor2 hover:text-textcolor border border-darkborderc" onclick={run}>{language.sheetSuiteReflectRetry}</button>
             {/if}
-            {#if phase === 'ready' && proposals.length}
-                <button class="sheet-reflect-apply rounded-md px-3 py-1.5 text-sm font-semibold bg-borderc text-white disabled:opacity-40" disabled={pickedCount === 0} onclick={apply}>
+            {#if phase === 'ready' && proposals.length && pickedCount > 0}
+                <button class="sheet-reflect-apply rounded-md px-3 py-1.5 text-sm font-semibold bg-borderc text-white" onclick={apply}>
                     {language.sheetSuiteReflectApply.replace('{n}', String(pickedCount))}
                 </button>
+            {:else if phase === 'ready'}
+                <button class="sheet-reflect-done rounded-md px-3 py-1.5 text-sm font-semibold bg-borderc text-white" onclick={close}>{language.sheetSuiteReflectDone}</button>
             {/if}
         </div>
     </div>

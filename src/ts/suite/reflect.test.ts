@@ -80,6 +80,19 @@ describe('applyToText', () => {
     })
     it('skips a replace whose line changed', () => {
         const r = applyToText('a\nchanged', [P({ id: 1, op: 'replace', line: 2, old: 'b', text: 'B' })])
-        expect(r).toEqual({ text: 'a\nchanged', applied: [] })
+        expect(r).toMatchObject({ text: 'a\nchanged', applied: [] })
+    })
+    it('renumbers the proposals left for later so they still apply', () => {
+        const all = [
+            P({ id: 1, op: 'insert', line: 1, text: 'x\ny' }),
+            P({ id: 2, op: 'replace', line: 3, old: 'c', text: 'C' }),
+            P({ id: 3, op: 'insert', line: 3, text: 'after c' }),
+            P({ id: 4, op: 'replace', line: 2, old: 'b', text: 'B1\nB2' }),
+        ]
+        const first = applyToText('a\nb\nc', all.filter((p) => p.id === 1 || p.id === 4))
+        expect(first.text).toBe('a\nx\ny\nB1\nB2\nc')
+        const rest = all.filter((p) => p.id === 2 || p.id === 3).map(first.rebase)
+        expect(rest.map((p) => p.line)).toEqual([6, 6])
+        expect(applyToText(first.text, rest).text).toBe('a\nx\ny\nB1\nB2\nC\nafter c')
     })
 })

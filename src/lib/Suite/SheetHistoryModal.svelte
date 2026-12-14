@@ -27,10 +27,25 @@
 
     function when(ts: number): string {
         const d = new Date(ts)
-        const now = new Date()
-        const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-        const sameDay = d.toDateString() === now.toDateString()
-        return sameDay ? hm : `${d.getMonth() + 1}/${d.getDate()} ${hm}`
+        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+    }
+
+    /** Day heading: 오늘 / 어제 / a date. */
+    function day(ts: number): string {
+        const d = new Date(ts)
+        const today = new Date()
+        const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
+        if (d.toDateString() === today.toDateString()) return language.sheetSuiteToday
+        if (d.toDateString() === yesterday.toDateString()) return language.sheetSuiteYesterday
+        return d.toLocaleDateString(undefined, { month: 'long', day: 'numeric', ...(d.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}) })
+    }
+
+    const BADGES: Record<string, { cls: string, label: string }> = {
+        manual: { cls: 'bg-white/10 text-textcolor2', label: language.sheetSuiteSourceManual },
+        fill: { cls: 'bg-sky-500/15 text-sky-300', label: language.sheetSuiteSourceFill },
+        revert: { cls: 'bg-violet-500/15 text-violet-300', label: language.sheetSuiteSourceRevert },
+        rename: { cls: 'bg-emerald-500/15 text-emerald-300', label: language.sheetSuiteSourceRename },
+        reflect: { cls: 'bg-amber-500/15 text-amber-300', label: language.sheetSuiteSourceReflect },
     }
 
     /** Labels of the changed lines, e.g. "결점, 목표 +1". */
@@ -88,7 +103,7 @@
 <div class="fixed inset-0 z-50 bg-black/50 flex justify-center items-center p-2 sm:p-6" role="presentation" onclick={onClose}>
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="bg-darkbg border border-darkborderc rounded-md w-full max-w-xl max-h-full flex flex-col break-keep" onclick={(e) => e.stopPropagation()}>
+    <div class="sheet-suite bg-darkbg border border-darkborderc rounded-md w-full max-w-xl max-h-full flex flex-col break-keep" onclick={(e) => e.stopPropagation()}>
         <div class="flex items-center gap-2 px-4 py-3 border-b border-darkborderc">
             <h2 class="text-xl font-bold text-textcolor">{language.sheetSuiteHistoryTitle}</h2>
             {#if edits.length > 0}
@@ -98,23 +113,18 @@
             <button class="p-1 text-textcolor2 hover:text-textcolor" onclick={onClose} aria-label="close"><XIcon size={20} /></button>
         </div>
         <div class="overflow-y-auto px-4 py-3 flex flex-col">
-            {#each edits as e (e.id)}
+            {#each edits as e, ei (e.id)}
                 {@const stats = lineStats(e.before, e.after)}
                 {@const isOpen = openId === e.id}
+                {#if ei === 0 || day(edits[ei - 1].ts) !== day(e.ts)}
+                    <div class="pt-2 pb-1 text-xs font-semibold text-textcolor2">{day(e.ts)}</div>
+                {/if}
                 <div class="border-b border-white/5 last:border-0">
                     <button class="w-full flex items-center gap-2 py-2 text-left hover:bg-selected/30 rounded px-1" onclick={() => { openId = isOpen ? null : e.id; conflictId = null; message = null }}>
                         {#if isOpen}<ChevronDownIcon size={15} class="text-textcolor2 shrink-0" />{:else}<ChevronRightIcon size={15} class="text-textcolor2 shrink-0" />{/if}
-                        <span class="text-xs text-textcolor2 tabular-nums w-12 shrink-0">{when(e.ts)}</span>
+                        <span class="text-xs text-textcolor2 tabular-nums w-10 shrink-0">{when(e.ts)}</span>
                         <span class="truncate flex-1 min-w-0"><span class="text-textcolor">{title(e)}</span>{#if changedLabelSummary(e)}<span class="text-textcolor2 text-sm"> · {changedLabelSummary(e)}</span>{/if}</span>
-                        {#if e.source === 'fill'}
-                            <span class="rounded bg-sky-500/15 text-sky-300 px-1.5 text-xs shrink-0">{language.sheetSuiteSourceFill}</span>
-                        {:else if e.source === 'revert'}
-                            <span class="rounded bg-violet-500/15 text-violet-300 px-1.5 text-xs shrink-0">{language.sheetSuiteSourceRevert}</span>
-                        {:else if e.source === 'rename'}
-                            <span class="rounded bg-emerald-500/15 text-emerald-300 px-1.5 text-xs shrink-0">{language.sheetSuiteSourceRename}</span>
-                        {:else if e.source === 'reflect'}
-                            <span class="rounded bg-amber-500/15 text-amber-300 px-1.5 text-xs shrink-0">{language.sheetSuiteSourceReflect}</span>
-                        {/if}
+                        <span class={"rounded px-1.5 text-xs shrink-0 " + (BADGES[e.source] ?? BADGES.manual).cls}>{(BADGES[e.source] ?? BADGES.manual).label}</span>
                         <span class="text-xs tabular-nums shrink-0 w-14 text-right">
                             {#if stats.added}<span class="text-emerald-400">+{stats.added}</span>{/if}
                             {#if stats.removed}<span class="text-rose-400 ml-1">−{stats.removed}</span>{/if}
@@ -132,7 +142,11 @@
                                     <span class="text-xs text-amber-300 flex-1">{language.sheetSuiteRevertConflict}</span>
                                     <button class="rounded-md bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 px-2 py-0.5 text-sm shrink-0" onclick={() => undo(e, true)}>{language.sheetSuiteRevertAnyway}</button>
                                 {:else}
-                                    <span class="text-xs text-rose-300 flex-1">{message?.id === e.id ? message.text : ''}</span>
+                                    {#if message?.id === e.id}
+                                        <span class="text-xs text-rose-300 flex-1">{message.text}</span>
+                                    {:else}
+                                        <span class="text-xs text-textcolor2 flex-1">{e.source === 'rename' ? language.sheetSuiteRevertRenameNote : ''}</span>
+                                    {/if}
                                     <button class="rounded-md bg-selected hover:bg-selected/70 text-textcolor px-2.5 py-0.5 text-sm shrink-0" onclick={() => undo(e)}>{language.sheetSuiteRevert}</button>
                                 {/if}
                             </div>

@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { ArrowUpRightIcon, DicesIcon, LoaderCircleIcon, SparklesIcon, XIcon } from "@lucide/svelte"
+    import { ArrowUpRightIcon, CheckIcon, DicesIcon, LoaderCircleIcon, SparklesIcon, Undo2Icon, XIcon } from "@lucide/svelte"
     import { onDestroy, tick } from "svelte"
     import { language } from "src/lang"
     import type { character } from "src/ts/storage/database.svelte"
@@ -166,9 +166,31 @@
         suggest(g, rest, [g.key, ...rest.map((r) => rowKey(g, r.line))])
     }
 
+    /** A bracketed hint like `(키, 몸매 등)`: shown as the placeholder, unlike a marker such as `미정`. */
+    const isHint = (v: string) => /^[(（].*[)）]$/.test(v.trim())
+
+    /** Rows with text typed in, so a ✓ button can commit without Enter (mobile keyboards). */
+    let typed = $state<Record<string, boolean>>({})
+
+    /** The last fill, for a one-tap undo. */
+    let lastFill = $state<{ source: Source, before: string, after: string, label: string, value: string } | null>(null)
+
     function write(g: Group, row: Row, value: string) {
-        recordWrite(char, 'fill', () => writeSource(g.source, fillField(readSource(g.source), row.line, value)))
+        const before = readSource(g.source)
+        const after = fillField(before, row.line, value)
+        recordWrite(char, 'fill', () => writeSource(g.source, after))
         delete cands[rowKey(g, row.line)]
+        // The list re-renders after a fill and typed text in other rows can be reset with it.
+        typed = {}
+        lastFill = { source: g.source, before, after, label: row.label, value: value.trim() }
+    }
+
+    function undoFill() {
+        const f = lastFill
+        lastFill = null
+        // Only when nothing changed since: otherwise the edit history handles it.
+        if (!f || readSource(f.source) !== f.after) return
+        recordWrite(char, 'revert', () => writeSource(f.source, f.before))
     }
 
     async function commit(g: Group, row: Row, input: HTMLInputElement) {
@@ -187,24 +209,25 @@
 <div class="fixed inset-0 z-50 bg-black/50 flex justify-center items-center p-2 sm:p-6" role="presentation" onclick={onClose}>
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="bg-darkbg border border-darkborderc rounded-md w-full max-w-xl max-h-full flex flex-col break-keep" onclick={(e) => e.stopPropagation()}>
-        <div class="flex items-center gap-2 px-4 py-3 border-b border-darkborderc">
+    <div class="sheet-suite bg-darkbg border border-darkborderc rounded-md w-full max-w-xl max-h-full flex flex-col break-keep" onclick={(e) => e.stopPropagation()}>
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-4 py-3 border-b border-darkborderc">
             <h2 class="text-xl font-bold text-textcolor">{language.sheetSuiteTrackerTitle}</h2>
             {#if total > 0}
                 <span class="rounded-full bg-amber-500/20 text-amber-300 px-2 text-sm font-semibold tabular-nums">{total}</span>
             {/if}
             <div class="flex-1"></div>
+            <button class="p-1 text-textcolor2 hover:text-textcolor sm:order-last" onclick={onClose} aria-label="close"><XIcon size={20} /></button>
             {#if hasNameField}
-                <div class="flex items-center gap-1 text-xs text-textcolor2" title={language.sheetSuiteFillNameRegion}>
+                <div class="flex items-center gap-1.5 text-xs text-textcolor2 w-full sm:w-auto" title={language.sheetSuiteFillNameRegionHint}>
                     <DicesIcon size={14} />
+                    <span>{language.sheetSuiteFillNameRegion}</span>
                     <div class="flex rounded border border-darkborderc overflow-hidden">
                         {#each REGIONS as r (r.id)}
-                            <button class="px-1.5 py-0.5 sheet-region" class:sheet-region-on={region === r.id} onclick={() => { region = r.id }}>{r.label}</button>
+                            <button class="px-2 py-1 sm:px-1.5 sm:py-0.5 sheet-region" class:sheet-region-on={region === r.id} onclick={() => { region = r.id }}>{r.label}</button>
                         {/each}
                     </div>
                 </div>
             {/if}
-            <button class="p-1 text-textcolor2 hover:text-textcolor" onclick={onClose} aria-label="close"><XIcon size={20} /></button>
         </div>
         <div class="overflow-y-auto px-4 py-3 flex flex-col gap-4" bind:this={listEl}>
             {#each groups as group (group.key)}
@@ -220,7 +243,7 @@
                             onclick={() => suggestAll(group)}
                         >
                             {#if busy[group.key]}<LoaderCircleIcon size={13} class="animate-spin" />{:else}<SparklesIcon size={13} />{/if}
-                            {language.sheetSuiteFillSuggestAll}
+                            {language.sheetSuiteFillSuggestAll} <span class="tabular-nums">({group.count})</span>
                         </button>
                     </div>
                     <div class="border border-darkborderc rounded-md">
@@ -235,15 +258,28 @@
                                 <div class="flex items-center gap-2">
                                     <span class="text-xs text-textcolor2 w-6 text-right tabular-nums shrink-0">{row.line + 1}</span>
                                     <span class="text-textcolor shrink-0 max-w-[40%] truncate">{row.label}</span>
+                                    {#if row.value && !isHint(row.value)}
+                                        <span class="shrink-0 rounded bg-amber-500/15 text-amber-300/90 px-1 text-xs" title={language.sheetSuiteFillMarker}>{row.value}</span>
+                                    {/if}
                                     <input
                                         data-flat={row.flat}
-                                        class="min-w-0 flex-1 bg-transparent border border-transparent hover:border-darkborderc focus:border-borderc rounded px-1.5 py-0.5 text-sm text-textcolor placeholder:text-textcolor2/70 outline-hidden"
-                                        placeholder={row.value || language.sheetSuiteFillPlaceholder}
+                                        class="min-w-0 flex-1 bg-white/5 border border-darkborderc hover:border-textcolor2/40 focus:border-borderc rounded px-1.5 py-1 sm:py-0.5 text-sm text-textcolor placeholder:text-textcolor2/60 placeholder:italic outline-hidden"
+                                        placeholder={row.value && isHint(row.value) ? row.value : language.sheetSuiteFillPlaceholder}
                                         title={language.sheetSuiteFillPlaceholder}
+                                        enterkeyhint="done"
+                                        oninput={(e) => { typed[key] = e.currentTarget.value.trim() !== '' }}
                                         onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); commit(group, row, e.currentTarget) } }}
                                     />
+                                    {#if typed[key]}
+                                        <button
+                                            class="sheet-commit shrink-0 p-1.5 sm:p-1 rounded text-emerald-300 hover:bg-emerald-500/15"
+                                            title={language.sheetSuiteFillCommit}
+                                            aria-label={language.sheetSuiteFillCommit}
+                                            onclick={(e) => { const input = e.currentTarget.parentElement?.querySelector('input'); if (input) commit(group, row, input) }}
+                                        ><CheckIcon size={15} /></button>
+                                    {/if}
                                     <button
-                                        class="sheet-suggest shrink-0 p-1 rounded text-textcolor2 hover:text-textcolor opacity-60 group-hover:opacity-100 disabled:opacity-40"
+                                        class="sheet-suggest shrink-0 p-1.5 sm:p-1 rounded text-textcolor2 hover:text-textcolor sm:opacity-60 sm:group-hover:opacity-100 disabled:opacity-40"
                                         data-line={row.line}
                                         disabled={busy[key]}
                                         title={isName ? language.sheetSuiteFillRollName : language.sheetSuiteFillSuggest}
@@ -253,7 +289,7 @@
                                         {#if busy[key]}<LoaderCircleIcon size={15} class="animate-spin" />{:else if isName}<DicesIcon size={15} />{:else}<SparklesIcon size={15} />{/if}
                                     </button>
                                     <button
-                                        class="shrink-0 p-1 rounded text-textcolor2 hover:text-textcolor opacity-60 group-hover:opacity-100"
+                                        class="shrink-0 p-1.5 sm:p-1 rounded text-textcolor2 hover:text-textcolor sm:opacity-60 sm:group-hover:opacity-100"
                                         title={language.sheetSuiteJumpTo}
                                         aria-label={language.sheetSuiteJumpTo}
                                         onclick={() => go(group.source, row.line)}
@@ -263,7 +299,7 @@
                                     <div class="flex flex-wrap gap-1.5 pl-8 pt-1 pb-0.5">
                                         {#each cands[key] as c, ci (ci)}
                                             <button
-                                                class="sheet-cand text-left rounded-md border border-darkborderc bg-white/5 hover:bg-selected hover:border-borderc px-2 py-0.5 text-sm text-textcolor"
+                                                class="sheet-cand text-left rounded-md border border-darkborderc bg-white/5 hover:bg-selected hover:border-borderc px-2 py-1 sm:py-0.5 text-sm text-textcolor"
                                                 title={language.sheetSuiteFillPick}
                                                 onclick={() => write(group, row, c)}
                                             >{c}</button>
@@ -282,6 +318,12 @@
                 <span class="text-textcolor2 text-sm py-6 text-center">{language.sheetSuiteNoBlanks}</span>
             {/each}
         </div>
+        {#if lastFill}
+            <div class="sheet-undo-bar flex items-center gap-2 px-4 py-2 border-t border-darkborderc text-sm">
+                <span class="min-w-0 flex-1 truncate text-textcolor2">{language.sheetSuiteFillDone.replace('{label}', lastFill.label).replace('{value}', lastFill.value)}</span>
+                <button class="sheet-undo shrink-0 flex items-center gap-1 rounded px-2 py-1 text-textcolor hover:bg-selected/40" onclick={undoFill}><Undo2Icon size={14} />{language.sheetSuiteFillUndo}</button>
+            </div>
+        {/if}
     </div>
 </div>
 

@@ -358,8 +358,23 @@ function render(lines: SheetLine[]): string {
     return out.join('\n')
 }
 
+/**
+ * A lorebook entry that opts out of the suite with a `@@sheet_keep` decorator
+ * line at its top (decorators are dropped before sending): nothing in it is
+ * stripped or tracked, e.g. output-format templates the model should copy.
+ */
+export function hasSheetKeep(text: string): boolean {
+    for (const line of text.trim().split('\n')) {
+        const t = line.trim()
+        if (!t.startsWith('@@')) return false
+        if (/^@@@?sheet_keep\b/.test(t)) return true
+    }
+    return false
+}
+
 export function analyzeSheet(text: string, opts: SheetOptions = {}): SheetResult {
     const lines = classifySheetLines(text, opts)
+    if (hasSheetKeep(text)) return { lines, text, removedCount: 0 }
     decide(lines)
     const removedCount = lines.filter(l => l.removed).length
     return {
@@ -377,11 +392,28 @@ export function stripBlankFields(text: string, opts: SheetOptions = {}): string 
 
 interface SuiteSettingsLike { stripBlank?: boolean, hintAsEmpty?: boolean, emptyMarkers?: string }
 
+/** Imported card data → well-typed settings, or undefined. Unknown fields are dropped. */
+export function sanitizeSheetSettings(raw: unknown): { stripBlank?: boolean, hintAsEmpty?: boolean, emptyMarkers?: string } | undefined {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+    const r = raw as Record<string, unknown>
+    const out: { stripBlank?: boolean, hintAsEmpty?: boolean, emptyMarkers?: string } = {}
+    if (typeof r.stripBlank === 'boolean') out.stripBlank = r.stripBlank
+    if (typeof r.hintAsEmpty === 'boolean') out.hintAsEmpty = r.hintAsEmpty
+    if (typeof r.emptyMarkers === 'string') out.emptyMarkers = r.emptyMarkers
+    else if (Array.isArray(r.emptyMarkers)) out.emptyMarkers = r.emptyMarkers.filter((v) => typeof v === 'string').join('\n')
+    return out
+}
+
 /** Parser options from a bot's settings, whether or not stripping is on. Markers split on commas or newlines. */
 export function sheetOptionsFromSettings(settings: SuiteSettingsLike | null | undefined): SheetOptions {
+    // Settings come from imported cards too: tolerate wrong types instead of throwing on every send.
+    const markers: unknown = settings?.emptyMarkers
+    const list = typeof markers === 'string' ? markers.split(/[,\n]/)
+        : Array.isArray(markers) ? markers.filter((v): v is string => typeof v === 'string')
+        : []
     return {
-        hintAsEmpty: settings?.hintAsEmpty ?? true,
-        extraEmptyMarkers: (settings?.emptyMarkers ?? '').split(/[,\n]/).map(v => v.trim()).filter(Boolean),
+        hintAsEmpty: typeof settings?.hintAsEmpty === 'boolean' ? settings.hintAsEmpty : true,
+        extraEmptyMarkers: list.map(v => v.trim()).filter(Boolean),
     }
 }
 
@@ -419,7 +451,7 @@ export interface UnfilledField {
 
 /** Every unfilled field in a text, for the blank tracker. Independent of the send-time toggle. */
 export function findUnfilled(text: string, opts: SheetOptions = {}): UnfilledField[] {
-    if (!text) return []
+    if (!text || hasSheetKeep(text)) return []
     const { lines } = analyzeSheet(text, opts)
     const out: UnfilledField[] = []
     const headings: { level: number, title: string }[] = []

@@ -68,15 +68,28 @@ import ShButton from "../UI/GUI/ShButton.svelte";
     // effect below and the template bail out instead of crashing on undefined.
     const currentCharacter = $derived(DBState.db.characters[$selectedCharID])
 
-    // Blank tracker count shown on the panel button.
+    // Blank tracker count shown on the panel button. Typing changes one entry at a
+    // time, so counts are cached per text: only the edited entry is re-parsed.
+    let blankCountCache = new Map<string, number>()
+    let blankCountOpts = ''
     const sheetBlankCount = $derived.by(() => {
         const ch = currentCharacter
         if (!ch || ch.type !== 'character') return 0
         const opts = sheetOptionsFromSettings(ch.sheetSuite)
-        let n = findUnfilled(ch.desc ?? '', opts).length
-        for (const lore of ch.globalLore ?? []) {
-            if (lore.mode !== 'folder') n += findUnfilled(lore.content ?? '', opts).length
+        const optsKey = JSON.stringify(opts)
+        if (optsKey !== blankCountOpts) { blankCountCache = new Map(); blankCountOpts = optsKey }
+        const next = new Map<string, number>()
+        const count = (text: string) => {
+            let c = next.get(text) ?? blankCountCache.get(text)
+            if (c === undefined) c = findUnfilled(text, opts).length
+            next.set(text, c)
+            return c
         }
+        let n = count(ch.desc ?? '')
+        for (const lore of ch.globalLore ?? []) {
+            if (lore.mode !== 'folder') n += count(lore.content ?? '')
+        }
+        blankCountCache = next
         return n
     })
 
