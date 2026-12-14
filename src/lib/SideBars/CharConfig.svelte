@@ -40,7 +40,10 @@ import ShButton from "../UI/GUI/ShButton.svelte";
     import SliderInput from "../UI/GUI/SliderInput.svelte";
     import SheetPreviewModal from "../Suite/SheetPreviewModal.svelte";
     import SheetTrackerModal from "../Suite/SheetTrackerModal.svelte";
-    import { findUnfilled } from "src/ts/suite/sheet";
+    import SheetRulesEditor from "../Suite/SheetRulesEditor.svelte";
+    import SheetHint from "../Suite/SheetHint.svelte";
+    import { SettingsIcon } from "@lucide/svelte";
+    import { findUnfilled, sheetOptionsFromSettings } from "src/ts/suite/sheet";
     import { sheetJump, focusTextareaLine } from "src/ts/suite/jump";
 
     let iconRemoveMode = $state(false)
@@ -51,6 +54,7 @@ import ShButton from "../UI/GUI/ShButton.svelte";
     let viewSubMenu = $state(0)
     let sheetPreviewOpen = $state(false)
     let sheetTrackerOpen = $state(false)
+    let sheetRulesOpen = $state(false)
     let emos:[string, string][] = $state([])
     // Undefined while no character is selected (id -1) or right after deletion —
     // the mobile shell keeps this component mounted in that state, so every
@@ -61,10 +65,7 @@ import ShButton from "../UI/GUI/ShButton.svelte";
     const sheetBlankCount = $derived.by(() => {
         const ch = currentCharacter
         if (!ch || ch.type !== 'character') return 0
-        const opts = {
-            hintAsEmpty: ch.sheetSuite?.hintAsEmpty ?? true,
-            extraEmptyMarkers: (ch.sheetSuite?.emptyMarkers ?? '').split('\n').map(v => v.trim()).filter(Boolean),
-        }
+        const opts = sheetOptionsFromSettings(ch.sheetSuite)
         let n = findUnfilled(ch.desc ?? '', opts).length
         for (const lore of ch.globalLore ?? []) {
             if (lore.mode !== 'folder') n += findUnfilled(lore.content ?? '', opts).length
@@ -86,7 +87,7 @@ import ShButton from "../UI/GUI/ShButton.svelte";
             await tick()
             await new Promise(r => requestAnimationFrame(r))
             const ta = document.getElementById('sheet-suite-desc')
-            if (ta instanceof HTMLTextAreaElement) focusTextareaLine(ta, j.line)
+            if (ta instanceof HTMLTextAreaElement) focusTextareaLine(ta, j.line, (n, label) => language.sheetSuiteLandedAt.replace("{n}", String(n)).replace("{label}", label))
             sheetJump.set(null)
         })
     })
@@ -361,35 +362,44 @@ import ShButton from "../UI/GUI/ShButton.svelte";
         <span class="text-textcolor2 mb-6 text-sm">{tokens.desc} {language.tokens}</span>
         {#if currentCharacter.type === 'character'}
             {@const ch = currentCharacter as character}
-            <div class="border border-darkborderc rounded-md p-3 mb-6 flex flex-col gap-2">
+            <div class="border border-darkborderc rounded-md p-3 mb-6 flex flex-col gap-2 break-keep">
                 <span class="text-textcolor font-semibold">{language.sheetSuite}</span>
-                <CheckInput
-                    check={ch.sheetSuite?.stripBlank ?? false}
-                    onChange={(v) => { ch.sheetSuite = { emptyMarkers: '', ...(ch.sheetSuite ?? {}), stripBlank: v } }}
-                    name={language.sheetSuiteStripBlank}
-                />
-                <span class="text-textcolor2 text-sm">{language.sheetSuiteStripBlankDesc}</span>
-                {#if ch.sheetSuite?.stripBlank}
+                <div class="flex items-center gap-1">
                     <CheckInput
-                        check={ch.sheetSuite?.hintAsEmpty ?? true}
-                        onChange={(v) => { ch.sheetSuite = { ...(ch.sheetSuite ?? {}), hintAsEmpty: v } }}
-                        name={language.sheetSuiteHintAsEmpty}
+                        check={ch.sheetSuite?.stripBlank ?? false}
+                        onChange={(v) => { ch.sheetSuite = { ...(ch.sheetSuite ?? {}), stripBlank: v } }}
+                        name={language.sheetSuiteStripBlank}
+                        margin={false}
                     />
-                    <span class="text-textcolor text-sm mt-1">{language.sheetSuiteEmptyMarkers}</span>
-                    <TextAreaInput
-                        autocomplete="off"
-                        placeholder={"N/A\nXXX"}
-                        height="20"
-                        bind:value={(DBState.db.characters[$selectedCharID] as character).sheetSuite.emptyMarkers}
-                    />
+                    <SheetHint text={language.sheetSuiteStripBlankHint} />
+                    <button
+                        class="ml-auto p-1 rounded-md hover:text-textcolor"
+                        class:text-textcolor={sheetRulesOpen}
+                        class:text-textcolor2={!sheetRulesOpen}
+                        title={language.sheetSuiteRules}
+                        aria-label={language.sheetSuiteRules}
+                        aria-expanded={sheetRulesOpen}
+                        onclick={() => { sheetRulesOpen = !sheetRulesOpen }}
+                    >
+                        <SettingsIcon size={16} />
+                    </button>
+                </div>
+                {#if sheetRulesOpen}
+                    <div class="border-t border-darkborderc pt-2">
+                        <SheetRulesEditor char={ch} />
+                    </div>
                 {/if}
-                <ShButton className="w-full mt-1" onclick={() => { sheetTrackerOpen = true }}>
-                    <span>{language.sheetSuiteTracker}</span>
-                    <span class="text-textcolor2">{sheetBlankCount}</span>
-                </ShButton>
-                <ShButton className="w-full" onclick={() => { sheetPreviewOpen = true }}>
-                    <span>{language.sheetSuitePreview}</span>
-                </ShButton>
+                <div class="grid grid-cols-2 gap-1.5 mt-1">
+                    <ShButton className="w-full" onclick={() => { sheetTrackerOpen = true }}>
+                        <span>{language.sheetSuiteTracker}</span>
+                        {#if sheetBlankCount > 0}
+                            <span class="rounded-full bg-amber-500/20 text-amber-300 px-1.5 text-xs font-semibold tabular-nums">{sheetBlankCount}</span>
+                        {/if}
+                    </ShButton>
+                    <ShButton className="w-full" onclick={() => { sheetPreviewOpen = true }}>
+                        <span>{language.sheetSuitePreview}</span>
+                    </ShButton>
+                </div>
             </div>
             {#if sheetTrackerOpen}
                 <SheetTrackerModal char={ch} onClose={() => { sheetTrackerOpen = false }} />

@@ -6,6 +6,7 @@
     import Sortable from 'sortablejs/modular/sortable.core.esm.js';
     import { onDestroy, onMount, tick, untrack } from "svelte";
     import { sheetJump, focusTextareaLine } from "src/ts/suite/jump";
+    import { language } from "src/lang";
     import { sleep, sortableOptions } from "src/ts/util";
     import { v4 } from "uuid";
     import { notifyError } from "src/ts/alert";
@@ -370,7 +371,7 @@
             await tick()
             await new Promise(r => requestAnimationFrame(r))
             const ta = ele?.querySelector(`[data-risu-idgroup="${idgroup}"][data-risu-idx="${j.index}"] textarea`)
-            if (ta instanceof HTMLTextAreaElement) focusTextareaLine(ta, j.line)
+            if (ta instanceof HTMLTextAreaElement) focusTextareaLine(ta, j.line, (n, label) => language.sheetSuiteLandedAt.replace("{n}", String(n)).replace("{label}", label))
             sheetJump.set(null)
         })
     })

@@ -37,6 +37,9 @@ export interface SheetLine {
     label?: string
     /** Label value, trimmed. */
     value?: string
+    /** Raw value range in `text`, for writing a value back. */
+    valueStart?: number
+    valueEnd?: number
     /** Label line whose value is blank (it may still be kept as a group head or multi-line value). */
     blankValue?: boolean
     /** Heading level (number of #). */
@@ -204,6 +207,8 @@ export function classifySheetLines(text: string, opts: SheetOptions = {}): Sheet
             base.kind = 'label'
             base.label = m[1]
             base.value = m[2].trim()
+            base.valueStart = t.indexOf('>') + 1
+            base.valueEnd = t.lastIndexOf('</')
             base.blankValue = isBlankValue(m[2], opts)
             lines.push(base)
             continue
@@ -235,6 +240,8 @@ export function classifySheetLines(text: string, opts: SheetOptions = {}): Sheet
             base.kind = 'label'
             base.label = lm.label
             base.value = lm.value.trim()
+            base.valueStart = t.length - lm.value.length
+            base.valueEnd = t.length
             base.blankValue = isBlankValue(lm.value, opts)
         }
         lines.push(base)
@@ -368,13 +375,36 @@ export function stripBlankFields(text: string, opts: SheetOptions = {}): string 
     return analyzeSheet(text, opts).text
 }
 
-/** Per-bot settings → parser options. Null when blank stripping is off for this bot. */
-export function sheetOptionsFor(char: { type?: string, sheetSuite?: { stripBlank?: boolean, hintAsEmpty?: boolean, emptyMarkers?: string } } | null | undefined): SheetOptions | null {
-    if (!char || char.type === 'group' || !char.sheetSuite?.stripBlank) return null
+interface SuiteSettingsLike { stripBlank?: boolean, hintAsEmpty?: boolean, emptyMarkers?: string }
+
+/** Parser options from a bot's settings, whether or not stripping is on. Markers split on commas or newlines. */
+export function sheetOptionsFromSettings(settings: SuiteSettingsLike | null | undefined): SheetOptions {
     return {
-        hintAsEmpty: char.sheetSuite.hintAsEmpty ?? true,
-        extraEmptyMarkers: (char.sheetSuite.emptyMarkers ?? '').split('\n').map(v => v.trim()).filter(Boolean),
+        hintAsEmpty: settings?.hintAsEmpty ?? true,
+        extraEmptyMarkers: (settings?.emptyMarkers ?? '').split(/[,\n]/).map(v => v.trim()).filter(Boolean),
     }
+}
+
+/** Per-bot settings → parser options. Null when blank stripping is off for this bot. */
+export function sheetOptionsFor(char: { type?: string, sheetSuite?: SuiteSettingsLike } | null | undefined): SheetOptions | null {
+    if (!char || char.type === 'group' || !char.sheetSuite?.stripBlank) return null
+    return sheetOptionsFromSettings(char.sheetSuite)
+}
+
+/**
+ * Write a value into the field on `line`, replacing a placeholder if there is
+ * one. Returns the text unchanged when that line is not a label.
+ */
+export function fillField(text: string, line: number, value: string): string {
+    const lines = classifySheetLines(text)
+    const l = lines[line]
+    if (!l || l.kind !== 'label' || l.valueStart === undefined || l.valueEnd === undefined) return text
+    const raw = text.split('\n')
+    const before = raw[line].slice(0, l.valueStart)
+    const after = raw[line].slice(l.valueEnd)
+    const v = value.trim()
+    raw[line] = after.startsWith('</') ? before + v + after : before.replace(/\s+$/, '') + ' ' + v
+    return raw.join('\n')
 }
 
 export interface UnfilledField {

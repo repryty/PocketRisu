@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { analyzeSheet, findUnfilled, isBlankValue, stripBlankFields } from './sheet'
+import { analyzeSheet, fillField, findUnfilled, isBlankValue, sheetOptionsFromSettings, stripBlankFields } from './sheet'
 
 const s = (t: string) => stripBlankFields(t)
 
@@ -157,4 +157,27 @@ describe('findUnfilled', () => {
     test('multi-line values are filled', () => {
         expect(findUnfilled('과거:\n어릴 적 마을이 불탔다.')).toEqual([])
     })
+})
+
+describe('fillField', () => {
+    test.each([
+        ['나이:', '나이: 17'],
+        ['나이 :  ', '나이 : 17'],
+        ['나이：???', '나이： 17'],
+        ['- 나이: (숫자)', '- 나이: 17'],
+        ['**나이:**', '**나이:** 17'],
+        ['**나이**:', '**나이**: 17'],
+        ['[나이]', '[나이] 17'],
+        ['【나이】 미정', '【나이】 17'],
+        ['<나이></나이>', '<나이>17</나이>'],
+    ])('%j', (line, expected) => {
+        expect(fillField(`이름: 리나\n${line}\n끝`, 1, ' 17 ')).toBe(`이름: 리나\n${expected}\n끝`)
+    })
+    test('non-label line is left alone', () => {
+        expect(fillField('그냥 문장', 0, 'x')).toBe('그냥 문장')
+    })
+})
+
+test('markers split on commas and newlines', () => {
+    expect(sheetOptionsFromSettings({ emptyMarkers: 'N/A, XXX\n없음 ' }).extraEmptyMarkers).toEqual(['N/A', 'XXX', '없음'])
 })

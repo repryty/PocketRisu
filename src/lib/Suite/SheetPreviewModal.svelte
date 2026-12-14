@@ -1,9 +1,11 @@
 <script lang="ts">
-    import { XIcon } from "@lucide/svelte"
+    import { ChevronDownIcon, ChevronRightIcon, SettingsIcon, XIcon } from "@lucide/svelte"
     import { language } from "src/lang"
     import type { character } from "src/ts/storage/database.svelte"
-    import { analyzeSheet, type SheetOptions } from "src/ts/suite/sheet"
+    import { analyzeSheet, sheetOptionsFromSettings } from "src/ts/suite/sheet"
     import CheckInput from "../UI/GUI/CheckInput.svelte"
+    import SheetHint from "./SheetHint.svelte"
+    import SheetRulesEditor from "./SheetRulesEditor.svelte"
 
     interface Props {
         char: character
@@ -12,66 +14,112 @@
     let { char, onClose }: Props = $props()
 
     let onlyChanged = $state(true)
+    let mode = $state<'compare' | 'final'>('compare')
+    let rulesOpen = $state(false)
+    let collapsed = $state(new Set<number>())
 
-    const opts = $derived<SheetOptions>({
-        hintAsEmpty: char.sheetSuite?.hintAsEmpty ?? true,
-        extraEmptyMarkers: (char.sheetSuite?.emptyMarkers ?? '').split('\n').map(v => v.trim()).filter(Boolean),
-    })
+    const opts = $derived(sheetOptionsFromSettings(char.sheetSuite))
 
     const entries = $derived.by(() => {
-        const list: { title: string, source: string }[] = [
-            { title: language.description, source: char.desc ?? '' },
+        const list: { id: number, title: string, source: string }[] = [
+            { id: -1, title: language.description, source: char.desc ?? '' },
         ]
-        for (const lore of char.globalLore ?? []) {
-            if (lore.mode === 'folder') continue
-            list.push({ title: lore.comment || lore.key || '(untitled)', source: lore.content ?? '' })
-        }
+        ;(char.globalLore ?? []).forEach((lore, i) => {
+            if (lore.mode === 'folder') return
+            list.push({ id: i, title: lore.comment || lore.key || '(untitled)', source: lore.content ?? '' })
+        })
         return list.map(e => ({ ...e, result: analyzeSheet(e.source, opts) }))
     })
 
     const shown = $derived(onlyChanged ? entries.filter(e => e.result.removedCount > 0) : entries)
     const totalRemoved = $derived(entries.reduce((a, e) => a + e.result.removedCount, 0))
+
+    function toggle(id: number) {
+        const next = new Set(collapsed)
+        if (next.has(id)) next.delete(id)
+        else next.add(id)
+        collapsed = next
+    }
 </script>
 
 <div class="fixed inset-0 z-50 bg-black/50 flex justify-center items-center p-2 sm:p-6" role="presentation" onclick={onClose}>
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="bg-darkbg border border-darkborderc rounded-md w-full max-w-5xl max-h-full flex flex-col" onclick={(e) => e.stopPropagation()}>
+    <div class="bg-darkbg border border-darkborderc rounded-md w-full max-w-3xl max-h-full flex flex-col break-keep" onclick={(e) => e.stopPropagation()}>
         <div class="flex items-center gap-2 px-4 py-3 border-b border-darkborderc">
-            <h2 class="text-xl font-bold text-textcolor flex-1">{language.sheetSuitePreviewTitle}</h2>
-            <span class="text-sm text-textcolor2">{language.sheetSuiteRemovedLines.replace('{n}', String(totalRemoved))}</span>
-            <button class="text-textcolor2 hover:text-textcolor" onclick={onClose} aria-label="close"><XIcon size={20} /></button>
-        </div>
-        <div class="px-4 pt-3 flex flex-col gap-1 text-sm">
-            {#if !char.sheetSuite?.stripBlank}
-                <span class="text-yellow-500">{language.sheetSuiteOffNotice}</span>
+            <h2 class="text-xl font-bold text-textcolor">{language.sheetSuitePreviewTitle}</h2>
+            <SheetHint text={language.sheetSuitePreviewHint} />
+            {#if totalRemoved > 0}
+                <span class="rounded-full bg-red-500/15 text-red-300 px-2 text-sm font-semibold tabular-nums">{language.sheetSuiteRemovedLines.replace('{n}', String(totalRemoved))}</span>
             {/if}
-            <span class="text-textcolor2">{language.sheetSuiteRawNotice}</span>
-            <CheckInput bind:check={onlyChanged} name={language.sheetSuiteOnlyChanged} className="mt-1" />
+            <div class="flex-1"></div>
+            <button
+                class="p-1 rounded-md hover:text-textcolor"
+                class:text-textcolor={rulesOpen}
+                class:text-textcolor2={!rulesOpen}
+                title={language.sheetSuiteRules}
+                aria-label={language.sheetSuiteRules}
+                onclick={() => { rulesOpen = !rulesOpen }}
+            ><SettingsIcon size={18} /></button>
+            <button class="p-1 ml-2 text-textcolor2 hover:text-textcolor" onclick={onClose} aria-label="close"><XIcon size={20} /></button>
         </div>
-        <div class="sheet-scroll overflow-y-auto px-4 pb-4 flex flex-col gap-4 mt-2">
-            {#each shown as entry, i (i)}
+
+        {#if rulesOpen}
+            <div class="px-4 py-3 border-b border-darkborderc max-w-sm">
+                <SheetRulesEditor char={char} />
+            </div>
+        {/if}
+
+        {#if !char.sheetSuite?.stripBlank}
+            <div class="mx-4 mt-3 flex items-center gap-2 rounded-md bg-amber-500/10 border border-amber-500/30 px-3 py-1.5 text-sm text-amber-300">
+                <span class="flex-1">{language.sheetSuiteOffNotice}</span>
+                <button
+                    class="rounded-md bg-amber-500/20 hover:bg-amber-500/30 px-2 py-0.5 font-semibold"
+                    onclick={() => { char.sheetSuite = { ...(char.sheetSuite ?? {}), stripBlank: true } }}
+                >{language.sheetSuiteTurnOn}</button>
+            </div>
+        {/if}
+
+        <div class="px-4 pt-3 flex items-center gap-3">
+            <div class="inline-flex rounded-md border border-darkborderc overflow-hidden text-sm" role="tablist">
+                <button class="px-3 py-1" class:bg-selected={mode === 'compare'} class:text-textcolor2={mode !== 'compare'} onclick={() => { mode = 'compare' }}>{language.sheetSuiteCompare}</button>
+                <button class="px-3 py-1 border-l border-darkborderc" class:bg-selected={mode === 'final'} class:text-textcolor2={mode !== 'final'} onclick={() => { mode = 'final' }}>{language.sheetSuiteFinal}</button>
+            </div>
+            <CheckInput bind:check={onlyChanged} name={language.sheetSuiteOnlyChanged} margin={false} />
+        </div>
+
+        <div class="sheet-scroll overflow-y-auto px-4 pb-4 flex flex-col gap-3 mt-3">
+            {#each shown as entry (entry.id)}
+                {@const isCollapsed = collapsed.has(entry.id)}
                 <section class="border border-darkborderc rounded-md">
-                    <header class="flex items-center gap-2 px-3 py-2 bg-bgcolor/50 border-b border-darkborderc">
+                    <button class="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-selected/30" onclick={() => toggle(entry.id)}>
+                        {#if isCollapsed}<ChevronRightIcon size={16} class="text-textcolor2 shrink-0" />{:else}<ChevronDownIcon size={16} class="text-textcolor2 shrink-0" />{/if}
                         <span class="font-semibold text-textcolor truncate flex-1">{entry.title}</span>
-                        <span class="text-xs shrink-0" class:text-red-400={entry.result.removedCount > 0} class:text-textcolor2={entry.result.removedCount === 0}>
-                            {entry.result.removedCount > 0 ? language.sheetSuiteRemovedLines.replace('{n}', String(entry.result.removedCount)) : language.sheetSuiteNoChange}
-                        </span>
-                    </header>
-                    <div class="grid grid-cols-1 md:grid-cols-2 md:divide-x divide-darkborderc">
-                        <div class="min-w-0">
-                            <div class="text-xs text-textcolor2 px-3 pt-2">{language.sheetSuiteOriginal}</div>
-                            <pre class="sheet-pre">{#each entry.result.lines as line (line.index)}<span class:sheet-removed={line.removed && line.text.trim() !== ''}>{line.text || ' '}</span>{'\n'}{/each}</pre>
-                        </div>
-                        <div class="min-w-0 border-t md:border-t-0 border-darkborderc">
-                            <div class="text-xs text-textcolor2 px-3 pt-2">{language.sheetSuiteSent}</div>
-                            {#if entry.result.text.trim() === ''}
-                                <pre class="sheet-pre text-textcolor2 italic">{language.sheetSuiteNothingSent}</pre>
+                        {#if entry.result.removedCount > 0}
+                            <span class="text-xs font-semibold text-red-300 tabular-nums shrink-0">{language.sheetSuiteRemovedLines.replace('{n}', String(entry.result.removedCount))}</span>
+                        {:else}
+                            <span class="text-xs text-textcolor2 shrink-0">{language.sheetSuiteNoChange}</span>
+                        {/if}
+                    </button>
+                    {#if !isCollapsed}
+                        <div class="border-t border-darkborderc py-2 text-sm leading-relaxed">
+                            {#if mode === 'compare'}
+                                {#each entry.result.lines as line (line.index)}
+                                    {#if line.removed && line.text.trim() !== ''}
+                                        <div class="sheet-line sheet-removed">{line.text}</div>
+                                    {:else if !line.removed}
+                                        <div class="sheet-line">{line.text || ' '}</div>
+                                    {/if}
+                                {/each}
+                            {:else if entry.result.text.trim() === ''}
+                                <div class="sheet-line text-textcolor2 italic">{language.sheetSuiteNothingSent}</div>
                             {:else}
-                                <pre class="sheet-pre">{entry.result.text}</pre>
+                                {#each entry.result.text.split('\n') as text, i (i)}
+                                    <div class="sheet-line">{text || ' '}</div>
+                                {/each}
                             {/if}
                         </div>
-                    </div>
+                    {/if}
                 </section>
             {:else}
                 <span class="text-textcolor2 text-sm py-6 text-center">{language.sheetSuiteNoChange}</span>
@@ -81,18 +129,18 @@
 </div>
 
 <style>
-    .sheet-pre {
+    .sheet-line {
         white-space: pre-wrap;
-        word-break: break-word;
-        font-size: 0.85rem;
-        line-height: 1.45;
-        padding: 0.5rem 0.75rem 0.75rem;
+        word-break: keep-all;
+        overflow-wrap: anywhere;
+        padding: 0 0.75rem;
         color: var(--risu-theme-textcolor);
-        margin: 0;
     }
     .sheet-removed {
-        background: rgba(239, 68, 68, 0.18);
+        background: rgba(239, 68, 68, 0.1);
+        color: rgb(253, 164, 175);
+        opacity: 0.85;
         text-decoration: line-through;
-        color: var(--risu-theme-textcolor2);
+        text-decoration-color: rgba(253, 164, 175, 0.6);
     }
 </style>
