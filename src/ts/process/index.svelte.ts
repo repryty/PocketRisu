@@ -137,7 +137,7 @@ async function runSendChat(chatProcessIndex = -1,arg:{
     preview?:boolean
     previewPrompt?:boolean
     responseStartedAt?:number
-    /** Sheet Suite steering reroll: a one-off direction for this response only. */
+    /** Sheet Suite steering reroll: rewrite the last reply following this direction. */
     steer?:string
 } = {}):Promise<boolean> {
 
@@ -669,7 +669,7 @@ async function runSendChat(chatProcessIndex = -1,arg:{
         })
     }
 
-    // Steering reroll: after everything but an assistant prefill.
+    // Steering reroll: the OOC rewrite note goes after everything but an assistant prefill.
     const steerChat = steeringPrompt(arg.steer)
     if(steerChat){
         unformated.postEverything.push(steerChat)

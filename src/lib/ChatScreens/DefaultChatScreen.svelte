@@ -494,7 +494,56 @@ import { isMobile } from 'src/ts/platform'
         return null
     }
 
+    // Steering reroll: send with the last reply kept and an OOC note to rewrite
+    // it; the rewrite then replaces that reply as a new swipe.
+    async function steerReroll(steer: string) {
+        if($doingChat) return
+        const lastMsg = getLastCharMsg()
+        if (!lastMsg) return
+        const startChar = DBState.db.characters[$selectedCharID]
+        const startChat = startChar.chats[startChar.chatPage]
+        if (!startChat) return
+        startChat.id ??= v4()
+        for (const message of startChat.message) message.chatId ??= v4()
+        const charId = startChar.chaId
+        const chatId = startChat.id
+        const targetId = lastMsg.chatId
+        const originalMessages = safeStructuredClone(startChat.message)
+        openMenu = false
+
+        const generated = await sendChatMain(false, steer)
+
+        const target = DBState.db.characters.find((c) => c.chaId === charId)?.chats.find((c) => c.id === chatId)
+        if (!target || target._placeholder) return
+        const shown = DBState.db.characters[$selectedCharID]
+        if (shown?.chaId !== charId || shown.chats[shown.chatPage]?.id !== chatId) {
+            trackChatForSave(charId, chatId)
+            void requestImmediateSave()
+        }
+        const msgs = target.message
+        const originalIds = new Set(originalMessages.map((m) => m.chatId).filter(Boolean))
+        const newIdx = msgs.findLastIndex((m) => m.role === 'char' && m.chatId && !originalIds.has(m.chatId))
+        const oldIdx = msgs.findIndex((m) => m.chatId === targetId)
+        // Failed (sendChat may have appended its error to the old reply) or the chat moved: put it back.
+        if (!generated || newIdx < 0 || oldIdx < 0) {
+            target.message = originalMessages
+            return
+        }
+        const fresh = msgs[newIdx]
+        const old = msgs[oldIdx]
+        const swipes = old.swipes ? [...old.swipes] : [originalMessages.find((m) => m.chatId === targetId)?.data ?? old.data]
+        swipes.push(fresh.data)
+        old.swipes = swipes
+        old.swipeId = swipes.length - 1
+        old.data = fresh.data
+        if (fresh.generationInfo) old.generationInfo = fresh.generationInfo
+        msgs.splice(newIdx, 1)
+        target.message = msgs
+        DBState.db.characters[$selectedCharID].reloadKeys += 1
+    }
+
     async function reroll(steer?: string) {
+        if (steer?.trim()) return steerReroll(steer)
         if($doingChat) return
         const lastMsg = getLastCharMsg()
         if (!lastMsg) return
@@ -539,7 +588,7 @@ import { isMobile } from 'src/ts/platform'
             if(!msg) return
         }
         DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage].message = cha
-        const generated = await sendChatMain(false, steer)
+        const generated = await sendChatMain()
 
         const target = DBState.db.characters.find((c) => c.chaId === charId)?.chats.find((c) => c.id === chatId)
         // Gone, or reloaded as an unloaded placeholder: nothing safe to write.

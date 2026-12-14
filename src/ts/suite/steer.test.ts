@@ -2,8 +2,11 @@ import { describe, it, expect } from 'vitest'
 import { steeringPrompt, rememberSteer, STEER_FORMAT } from './steer'
 
 describe('steeringPrompt', () => {
-    it('wraps the direction as a system message', () => {
-        expect(steeringPrompt('  더 냉정하게  ')).toEqual({ role: 'system', content: STEER_FORMAT.replace('{{slot}}', '더 냉정하게') })
+    it('wraps the direction as a user OOC note', () => {
+        expect(steeringPrompt('  더 냉정하게  ')).toEqual({ role: 'user', content: STEER_FORMAT.replace('{{slot}}', '더 냉정하게') })
+    })
+    it('uses the (OOC: …) form', () => {
+        expect(steeringPrompt('카이가 끼어든다')!.content).toMatch(/^\(OOC: .*카이가 끼어든다\)$/)
     })
     it('returns null for empty input', () => {
         expect(steeringPrompt('')).toBeNull()

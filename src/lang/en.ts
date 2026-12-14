@@ -1701,7 +1701,7 @@ export const languageEnglish = {
     sheetSuiteSourceRevert: "Undo",
     sheetSuiteSourceRename: "Rename",
     sheetSuiteSteer: "Steer reroll",
-    sheetSuiteSteerTitle: "Direction for this response only",
+    sheetSuiteSteerTitle: "Rewrite this reply as directed",
     sheetSuiteSteerPlaceholder: "e.g. colder tone / Kai interrupts",
     sheetSuiteSteerSubmit: "Reroll",
     sheetSuiteRename: "Rename",
