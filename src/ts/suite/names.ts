@@ -8,6 +8,10 @@ export interface GeneratedName {
     name: string
     given: string
     surname: string
+    /** Korean spelling (외래어 표기법, via hangulize); null when unavailable. */
+    hangul: string | null
+    given_hangul: string | null
+    surname_hangul: string | null
     country: string
     country_name: string
     gender: 'male' | 'female'

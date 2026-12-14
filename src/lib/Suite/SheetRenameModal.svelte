@@ -59,7 +59,9 @@
         roll()
     })
 
-    const display = (n: GeneratedName) => (withSurname ? n.name : n.given)
+    // Korean spelling when there is one; otherwise the original for the user to adjust.
+    const display = (n: GeneratedName) => (withSurname ? (n.hangul ?? n.name) : (n.given_hangul ?? n.given))
+    const original = (n: GeneratedName) => (withSurname ? n.name : n.given)
 
     // ── Plan ──
     const messages = $derived(char.chats?.[char.chatPage]?.message ?? null)
@@ -168,7 +170,9 @@
                             class:border-borderc={name === display(c)}
                             class:bg-selected={name === display(c)}
                             class:border-darkborderc={name !== display(c)}
-                            title={`${c.name} · ${c.country_name}`}
+                            class:italic={display(c) === original(c) && !/^[\uAC00-\uD7A3 ]+$/.test(display(c))}
+                            class:text-textcolor2={display(c) === original(c) && !/^[\uAC00-\uD7A3 ]+$/.test(display(c))}
+                            title={`${display(c) === original(c) ? '' : original(c) + ' · '}${c.country_name}`}
                             onclick={() => { name = display(c); message = null }}
                         >{display(c)}</button>
                     {/each}

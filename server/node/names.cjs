@@ -31,7 +31,10 @@ function choice(rng, arr) {
     return arr[Math.floor(rng() * arr.length)];
 }
 
+const HANGUL_ONLY = /^[\uAC00-\uD7A3 ]+$/;
+
 // Pool rows carry a prefix-sum so a weighted pick is a binary search.
+// `hangul` holds each name's Korean spelling (null when there is none).
 function buildPool(rows) {
     const cum = new Float64Array(rows.length);
     let total = 0;
@@ -39,19 +42,25 @@ function buildPool(rows) {
         total += Math.max(Number(rows[i].weight) || 0, 0);
         cum[i] = total;
     }
-    return { names: rows.map((r) => r.name), cum, total };
+    const hangul = rows.map((r) => r.hangul ?? (HANGUL_ONLY.test(r.name) ? r.name : null));
+    return { names: rows.map((r) => r.name), hangul, cum, total };
 }
 
-function weightedPick(rng, pool, uniform) {
+/** Index of a weighted (or uniform) random row of the pool. */
+function weightedIndex(rng, pool, uniform) {
     if (!pool.names.length) throw new NameError('no names available for selection');
-    if (uniform || pool.total <= 0) return choice(rng, pool.names);
+    if (uniform || pool.total <= 0) return Math.floor(rng() * pool.names.length);
     const x = rng() * pool.total;
     let lo = 0, hi = pool.cum.length - 1;
     while (lo < hi) {
         const mid = (lo + hi) >> 1;
         if (pool.cum[mid] > x) hi = mid; else lo = mid + 1;
     }
-    return pool.names[lo];
+    return lo;
+}
+
+function weightedPick(rng, pool, uniform) {
+    return pool.names[weightedIndex(rng, pool, uniform)];
 }
 
 function createNameGenerator(dbPath = DEFAULT_DB) {
@@ -63,8 +72,12 @@ function createNameGenerator(dbPath = DEFAULT_DB) {
             europe: db.prepare('SELECT code FROM countries WHERE in_europe = 1 ORDER BY code'),
             extended: db.prepare('SELECT code FROM countries WHERE in_extended = 1 ORDER BY code'),
         },
-        given: db.prepare('SELECT name, weight FROM given_names WHERE country_code = ? AND gender = ?'),
-        surnames: db.prepare("SELECT name, weight FROM surnames WHERE country_code = ? AND (gender = ? OR gender = 'U')"),
+        given: db.prepare(`SELECT g.name, g.weight, h.hangul FROM given_names g
+            LEFT JOIN hangul_names h ON h.country_code = g.country_code AND h.name = g.name
+            WHERE g.country_code = ? AND g.gender = ?`),
+        surnames: db.prepare(`SELECT s.name, s.weight, h.hangul FROM surnames s
+            LEFT JOIN hangul_names h ON h.country_code = s.country_code AND h.name = s.name
+            WHERE s.country_code = ? AND (s.gender = ? OR s.gender = 'U')`),
         country: db.prepare('SELECT name, name_order FROM countries WHERE code = ?'),
         countries: db.prepare('SELECT code, name, name_order, in_core, in_europe, in_extended FROM countries ORDER BY code'),
     };
@@ -101,7 +114,8 @@ function createNameGenerator(dbPath = DEFAULT_DB) {
     /**
      * @param {{count?:number, scope?:string, country?:string|string[], gender?:string,
      *          uniform?:boolean, allowDuplicates?:boolean, seed?:number}} opts
-     * @returns {{name:string, given:string, surname:string, country:string, country_name:string, gender:'male'|'female'}[]}
+     * @returns {{name:string, given:string, surname:string, hangul:string|null, given_hangul:string|null,
+     *           surname_hangul:string|null, country:string, country_name:string, gender:'male'|'female'}[]}
      */
     function generate(opts = {}) {
         const count = opts.count ?? 10;
@@ -134,13 +148,27 @@ function createNameGenerator(dbPath = DEFAULT_DB) {
             const g = gname === 'male' ? 'M' : 'F';
             const pool = loadPool(cc, g);
             if (!pool.given.names.length || !pool.surnames.names.length) continue;
-            const given = weightedPick(rng, pool.given, opts.uniform);
-            const surname = weightedPick(rng, pool.surnames, opts.uniform);
-            const full = pool.order === 'family_first' ? `${surname} ${given}` : `${given} ${surname}`;
+            const gi = weightedIndex(rng, pool.given, opts.uniform);
+            const si = weightedIndex(rng, pool.surnames, opts.uniform);
+            const given = pool.given.names[gi];
+            const surname = pool.surnames.names[si];
+            const givenH = pool.given.hangul[gi];
+            const surnameH = pool.surnames.hangul[si];
+            // Korean names are written without a space (윤서윤).
+            const sep = cc === 'KR' ? '' : ' ';
+            const join = (g, s) => (pool.order === 'family_first' ? `${s}${sep}${g}` : `${g}${sep}${s}`);
+            const full = join(given, surname);
             const id = `${cc}\u0000${full}\u0000${g}`;
             if (!opts.allowDuplicates && seen.has(id)) continue;
             seen.add(id);
-            out.push({ name: full, given, surname, country: cc, country_name: pool.countryName, gender: gname });
+            out.push({
+                name: full, given, surname,
+                // Korean spellings (외래어 표기법); null where hangulize had none.
+                hangul: givenH && surnameH ? join(givenH, surnameH) : null,
+                given_hangul: givenH,
+                surname_hangul: surnameH,
+                country: cc, country_name: pool.countryName, gender: gname,
+            });
         }
         return out;
     }
@@ -161,4 +189,4 @@ function getNameGenerator() {
     return shared;
 }
 
-module.exports = { createNameGenerator, getNameGenerator, makeRng, weightedPick, buildPool, NameError, MAX_COUNT };
+module.exports = { createNameGenerator, getNameGenerator, makeRng, weightedPick, weightedIndex, buildPool, NameError, MAX_COUNT };

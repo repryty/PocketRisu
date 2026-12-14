@@ -7,7 +7,7 @@ const { createNameGenerator, buildPool, weightedPick, makeRng, NameError } = req
 const gen = createNameGenerator()
 afterAll(() => gen.close())
 
-const HANGUL = /^[가-힣]+ [가-힣]+$/
+const HANGUL = /^[가-힣]+$/
 
 describe('name generator', () => {
     it('generates the requested count with metadata', () => {
@@ -21,13 +21,13 @@ describe('name generator', () => {
         }
     })
 
-    it('orders Korean names family-first in Hangul', () => {
+    it('orders Korean names family-first in Hangul without a space', () => {
         const out = gen.generate({ count: 15, country: 'KR', gender: 'female' })
         for (const r of out) {
             expect(r.country).toBe('KR')
             expect(r.gender).toBe('female')
             expect(r.name).toMatch(HANGUL)
-            expect(r.name).toBe(`${r.surname} ${r.given}`)
+            expect(r.name).toBe(`${r.surname}${r.given}`)
         }
     })
 
@@ -51,6 +51,16 @@ describe('name generator', () => {
         const b = gen.generate({ count: 50, scope: 'asia', seed: 7 })
         expect(a).toEqual(b)
         expect(new Set(a.map((r: any) => r.country + r.name + r.gender)).size).toBe(50)
+    })
+
+    it('adds Korean spellings for hangulized countries', () => {
+        for (const r of gen.generate({ count: 20, country: 'DE,IT,JP,RU' })) {
+            expect(r.given_hangul).toMatch(/^[\uAC00-\uD7A3]+$/)
+            if (r.hangul) expect(r.hangul).toBe(r.country === 'JP' ? `${r.surname_hangul} ${r.given_hangul}` : `${r.given_hangul} ${r.surname_hangul}`)
+        }
+        const [kr] = gen.generate({ count: 1, country: 'KR' })
+        expect(kr.hangul).toBe(kr.name)
+        for (const r of gen.generate({ count: 10, country: 'GB' })) expect(r.hangul).toBeNull()
     })
 
     it('rejects bad input', () => {
