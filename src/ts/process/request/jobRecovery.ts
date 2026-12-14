@@ -1,4 +1,5 @@
 import { get } from 'svelte/store'
+import { foldSteerRewrite } from '../../suite/steer'
 import { v4 as uuidv4 } from 'uuid'
 import { getDatabase, type Chat, type Database, type Message } from 'src/ts/storage/database.svelte'
 import { ensureChatHydrated, saveChatToServer } from 'src/ts/storage/chatStorage'
@@ -528,6 +529,13 @@ export async function recoverTerminalJob(job: ModelJobRecord): Promise<void> {
     } else {
         diag(`recover ${job.id.slice(0, 8)}: journal decode failed, existingIdx=${existingIdx}`, result.error)
         if (existingIdx === -1) mutated = insertJobError(loc, job, result.error)
+    }
+    // Sheet Suite: a steering rewrite becomes a swipe of the reply it rewrites,
+    // not a second reply after it.
+    if (result.ok === true && foldSteerRewrite(loc.chat.message, job.generationId)) {
+        mutated = true
+        bumpReload(loc)
+        diag(`recover ${job.id.slice(0, 8)}: folded steer rewrite into its target`)
     }
     if (needsSave(mutated, existingIdx) && !(await persistRecoveredChat(loc, job))) return
     await claimJob(job.id)

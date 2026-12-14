@@ -1,6 +1,6 @@
 <script lang="ts">
     import { reissueMessageIds } from "src/ts/chatClone";
-    import { ArrowLeft, ArrowLeftRightIcon, ArrowRight, BookmarkIcon, BotIcon, CopyIcon, PowerOff, GitBranch, HamburgerIcon, LanguagesIcon, MenuIcon, PencilIcon, RefreshCcwIcon, SplitIcon, TrashIcon, UserIcon, Volume2Icon, Scissors, EyeOff } from "@lucide/svelte"
+    import { ArrowLeft, ArrowLeftRightIcon, ArrowRight, BookmarkIcon, BotIcon, WandSparklesIcon, CopyIcon, PowerOff, GitBranch, HamburgerIcon, LanguagesIcon, MenuIcon, PencilIcon, RefreshCcwIcon, SplitIcon, TrashIcon, UserIcon, Volume2Icon, Scissors, EyeOff } from "@lucide/svelte"
     import { aiLawApplies, changeChatTo, foldChatToMessage, getFileSrc, createChatCopyName } from "src/ts/globalApi.svelte"
     import { ColorSchemeTypeStore } from "src/ts/gui/colorscheme"
     import { MediaQuery } from "svelte/reactivity"
@@ -24,6 +24,7 @@
     import { selectedCharID } from "../../ts/stores.svelte"
     import { HideIconStore, ReloadGUIPointer, selIdState } from "../../ts/stores.svelte"
     import AutoresizeArea from "../UI/GUI/TextAreaResizable.svelte"
+    import SteerBox from '../Suite/SteerBox.svelte'
     import ChatBody from './ChatBody.svelte'
     import PopupButton from "../UI/PopupButton.svelte";
     import PartialEditController from './PartialEditController.svelte';
@@ -40,6 +41,7 @@
     let editTranslationText = $state('')
     let editTranslationKey: string | null = null
     let chatBodyRevision = $state(0)
+    let steerOpen = $state(false)
     let bodyRoot:HTMLElement|null = $state(null)
     interface Props {
         message?: string;
@@ -52,7 +54,7 @@
         rerollIcon?: boolean|'dynamic'|'force';
         role?: string;
         totalLength?: number;
-        onReroll?: () => void;
+        onReroll?: (steer?: string) => void;
         onNextSwipe?: () => void;
         unReroll?: () => void;
         onDeleteSwipe?: () => void;
@@ -608,6 +610,9 @@
                     streamingMorph={isOptimizedStreamingMessage && streamingOptimizationMode !== 'strong'} />
             {/key}
         </span>
+        {#if steerOpen && rerollIcon && !altGreeting}
+            <SteerBox onSubmit={(text) => onReroll(text)} onClose={() => { steerOpen = false }} />
+        {/if}
         {#if idx >= 0 && !editMode && !editTranslationMode && !isOptimizedStreamingMessage && partialEditEnabled && (DBState.db.enableBlockPartialEdit || DBState.db.enableDragPartialEdit)}
             <PartialEditController
                 messageData={message}
@@ -1022,6 +1027,9 @@
                 if (!DBState.db.confirmReroll || await alertConfirm(language.rerollConfirm)) onReroll()
             }}>
                 <RefreshCcwIcon size={20}/>
+            </button>
+            <button class="flex items-center shrink-0 hover:text-primary transition-colors button-icon-steer" class:text-primary={steerOpen} class:dyna-icon={rerollIcon === 'dynamic' || rerollIcon === 'force'} class:force-show={rerollIcon === 'force'} title={language.sheetSuiteSteer} aria-label={language.sheetSuiteSteer} onclick={(e) => { steerOpen = !steerOpen; e.currentTarget.blur() }}>
+                <WandSparklesIcon size={20}/>
             </button>
         {/if}
     {/if}

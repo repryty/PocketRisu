@@ -43,6 +43,7 @@ import { isMobile } from 'src/ts/platform'
     import Button from '../UI/GUI/Button.svelte';
     import PluginDefinedIcon from '../Others/PluginDefinedIcon.svelte';
     import ChatLoadingSkeleton from './ChatLoadingSkeleton.svelte';
+    import { forgetSteerTargets } from 'src/ts/suite/steer';
 
     const loadPlaygroundMenu = () => import('../Playground/PlaygroundMenu.svelte').then(m => m.default);
 
@@ -494,7 +495,60 @@ import { isMobile } from 'src/ts/platform'
         return null
     }
 
-    async function reroll() {
+    // Steering reroll: send with the last reply kept and an OOC note to rewrite
+    // it; the rewrite then replaces that reply as a new swipe.
+    async function steerReroll(steer: string) {
+        if($doingChat) return
+        const lastMsg = getLastCharMsg()
+        if (!lastMsg) return
+        const startChar = DBState.db.characters[$selectedCharID]
+        const startChat = startChar.chats[startChar.chatPage]
+        if (!startChat) return
+        startChat.id ??= v4()
+        for (const message of startChat.message) message.chatId ??= v4()
+        const charId = startChar.chaId
+        const chatId = startChat.id
+        const targetId = lastMsg.chatId
+        const originalMessages = safeStructuredClone(startChat.message)
+        openMenu = false
+
+        const generated = await sendChatMain(false, steer, targetId)
+        // Finished here (merged or rolled back below): recovery has nothing to fold.
+        if (targetId) forgetSteerTargets(targetId)
+
+        const target = DBState.db.characters.find((c) => c.chaId === charId)?.chats.find((c) => c.id === chatId)
+        if (!target || target._placeholder) return
+        const shown = DBState.db.characters[$selectedCharID]
+        if (shown?.chaId !== charId || shown.chats[shown.chatPage]?.id !== chatId) {
+            trackChatForSave(charId, chatId)
+            void requestImmediateSave()
+        }
+        const msgs = target.message
+        const originalIds = new Set(originalMessages.map((m) => m.chatId).filter(Boolean))
+        // A trigger resend can add more than one reply: the last is the result, the rest are dropped.
+        const newIdxs = msgs.flatMap((m, i) => (m.role === 'char' && m.chatId && !originalIds.has(m.chatId) ? [i] : []))
+        const newIdx = newIdxs.length ? newIdxs[newIdxs.length - 1] : -1
+        const oldIdx = msgs.findIndex((m) => m.chatId === targetId)
+        // Failed (sendChat may have appended its error to the old reply) or the chat moved: put it back.
+        if (!generated || newIdx < 0 || oldIdx < 0) {
+            target.message = originalMessages
+            return
+        }
+        const fresh = msgs[newIdx]
+        const old = msgs[oldIdx]
+        const swipes = old.swipes ? [...old.swipes] : [originalMessages.find((m) => m.chatId === targetId)?.data ?? old.data]
+        swipes.push(fresh.data)
+        old.swipes = swipes
+        old.swipeId = swipes.length - 1
+        old.data = fresh.data
+        if (fresh.generationInfo) old.generationInfo = fresh.generationInfo
+        for (const i of newIdxs.reverse()) msgs.splice(i, 1)
+        target.message = msgs
+        DBState.db.characters[$selectedCharID].reloadKeys += 1
+    }
+
+    async function reroll(steer?: string) {
+        if (steer?.trim()) return steerReroll(steer)
         if($doingChat) return
         const lastMsg = getLastCharMsg()
         if (!lastMsg) return
@@ -635,7 +689,7 @@ import { isMobile } from 'src/ts/platform'
     // switch because currentChatGenKey reads the selected char/chatPage.
     let currentChatGenerating = $derived($generationStates.has(currentChatGenKey()))
 
-    async function sendChatMain(continued:boolean = false) {
+    async function sendChatMain(continued:boolean = false, steer?:string, steerTarget?:string) {
 
         messageInput = ''
         const genKey = currentChatGenKey()
@@ -652,7 +706,9 @@ import { isMobile } from 'src/ts/platform'
         try {
             generated = await sendChat(-1, {
                 signal:abortController.signal,
-                continue:continued
+                continue:continued,
+                steer,
+                steerTarget,
             })
         } catch (error) {
             console.error(error)

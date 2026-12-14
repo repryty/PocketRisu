@@ -53,6 +53,7 @@ dist.zip
 !/scripts/portable/
 !/scripts/termux/
 !/scripts/check-help-keys.mjs
+!/scripts/suite-names/
 .env
 /server/node/ssl/certificate
 /bin/

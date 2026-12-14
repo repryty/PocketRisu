@@ -280,6 +280,8 @@ export async function loadLoreBookV3Prompt(){
             param:string
             lore:boolean
         }|null
+        /** Sheet Suite: blank fields may be stripped (the bot's own entry without @@sheet_keep). */
+        sheetStrip?:boolean
     }[] = []
     let activatedIndexes:number[] = []
     let disabledUIPrompts:string[] = []
@@ -316,6 +318,7 @@ export async function loadLoreBookV3Prompt(){
             let dontSearchWhenRecursive = false
             let keepActivateAfterMatch = false
             let dontActivateAfterMatch = false
+            let sheetKeep = false
             
             if(fullLore[i].mode === 'child'){
                 activated = false
@@ -543,6 +546,10 @@ export async function loadLoreBookV3Prompt(){
                         dontSearchWhenRecursive = true
                         return
                     }
+                    case 'sheet_keep':{
+                        sheetKeep = true
+                        return
+                    }
                     default:{
                         return false
                     }
@@ -611,7 +618,8 @@ export async function loadLoreBookV3Prompt(){
                     tokens: await tokenize(risuChatParser(content, {chara: char})),
                     priority: priority,
                     source: fullLore[i].comment || `lorebook ${i}`,
-                    inject: inject ?? null
+                    inject: inject ?? null,
+                    sheetStrip: i < characterLore.length && !sheetKeep,
                 })
                 activatedIndexes.push(i)
 

@@ -744,3 +744,6 @@ body {
 annotation {
   display: none;
 }
+
+/* Sheet Suite modals: native checkboxes in the theme's accent, like the custom ones */
+.sheet-suite input[type="checkbox"] { accent-color: var(--risu-theme-borderc); width: 1rem; height: 1rem; }

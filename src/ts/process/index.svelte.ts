@@ -7,6 +7,9 @@ import { language } from "../../lang";
 import { alertError, notifyError } from "../alert";
 import { parseChatML } from "../parser/chatML";
 import { loadLoreBookV3Prompt } from "./lorebook.svelte";
+import { rememberSteerTarget, steeringPrompt } from '../suite/steer'
+import { suitePrompt } from '../suite/prompts'
+import { sheetOptionsFor, stripBlankFields } from "../suite/sheet";
 import { findCharacterbyId, getAuthorNoteDefaultText, getPersonaPrompt, getUserName, isLastCharPunctuation, trimUntilPunctuation, parseToggleSyntax, prebuiltAssetCommand } from "../util";
 import { requestChatData } from "./request/request";
 import { stableDiff } from "./stableDiff";
@@ -135,6 +138,10 @@ async function runSendChat(chatProcessIndex = -1,arg:{
     preview?:boolean
     previewPrompt?:boolean
     responseStartedAt?:number
+    /** Sheet Suite steering reroll: rewrite the last reply following this direction. */
+    steer?:string
+    /** chatId of the reply the steer rewrites, so job recovery can fold a result into its swipes. */
+    steerTarget?:string
 } = {}):Promise<boolean> {
 
     chatProcessStage.set(0)
@@ -268,6 +275,9 @@ async function runSendChat(chatProcessIndex = -1,arg:{
     // No-op unless the server-side requests toggle is on.
     if (realChatId && !arg.preview && !arg.previewPrompt) {
         registerPendingSend(realChatId, generationId)
+    }
+    if (arg.steer && arg.steerTarget && !arg.preview && !arg.previewPrompt) {
+        rememberSteerTarget(generationId, arg.steerTarget)
     }
     // Module-scoped result of the last preview: cleared up front so a failed
     // preview cannot hand the previous prompt to the caller as if it were new.
@@ -528,6 +538,12 @@ async function runSendChat(chatProcessIndex = -1,arg:{
         })
     }
 
+    // Sheet Suite: drop blank `label:` lines from the description and lorebook
+    // entries after CBS has run, so empty variables count as blank too.
+    const sheetOpts = sheetOptionsFor(currentChar)
+    // Only the bot's own lorebook entries, and not those marked @@sheet_keep (module/chat lore is left as is).
+    const sheetStrip = (text:string, lore?:{sheetStrip?:boolean}) => sheetOpts && (!lore || lore.sheetStrip) ? stripBlankFields(text, sheetOpts) : text
+
     {
         let description = risuChatParser((DBState.db.promptPreprocess ? DBState.db.descriptionPrefix: '') + currentChar.desc, {chara: currentChar})
 
@@ -543,6 +559,10 @@ async function runSendChat(chatProcessIndex = -1,arg:{
 
         if(currentChar.scenario){
             description += risuChatParser("\n\nCircumstances and context of the dialogue: " + currentChar.scenario, {chara: currentChar})
+        }
+
+        if(sheetOpts){
+            description = stripBlankFields(description, sheetOpts)
         }
 
         baseDescriptionPrompt = {
@@ -592,7 +612,7 @@ async function runSendChat(chatProcessIndex = -1,arg:{
     for(const lorebook of normalActives){
         unformated.lorebook.push({
             role: lorebook.role,
-            content: risuChatParser(resolvePosition(lorebook.prompt), {chara: currentChar})
+            content: sheetStrip(risuChatParser(resolvePosition(lorebook.prompt), {chara: currentChar}), lorebook)
         })
     }
 
@@ -603,7 +623,7 @@ async function runSendChat(chatProcessIndex = -1,arg:{
     for(const lorebook of descActives){
         const c = {
             role: lorebook.role,
-            content: risuChatParser(resolvePosition(lorebook.prompt), {chara: currentChar})
+            content: sheetStrip(risuChatParser(resolvePosition(lorebook.prompt), {chara: currentChar}), lorebook)
         }
         if(lorebook.pos === 'before_desc'){
             beforeDescriptionPrompts.unshift(c)
@@ -644,8 +664,15 @@ async function runSendChat(chatProcessIndex = -1,arg:{
     for(const lorebook of postEverythingLorebooks){
         unformated.postEverything.push({
             role: lorebook.role,
-            content: risuChatParser(resolvePosition(lorebook.prompt), {chara: currentChar})
+            content: sheetStrip(risuChatParser(resolvePosition(lorebook.prompt), {chara: currentChar}), lorebook)
         })
+    }
+
+    // Steering reroll: the OOC rewrite note goes after everything but an assistant prefill.
+    // On an auto-continue of the rewrite, the note goes before the reply being continued instead (below).
+    const steerChat = steeringPrompt(arg.steer, suitePrompt(DBState.db.sheetSuitePrompts, 'steer'))
+    if(steerChat && !arg.continue){
+        unformated.postEverything.push(steerChat)
     }
 
     //Since assistant needs to be prefill, we need to add assistant lorebooks after user/system lorebooks
@@ -665,7 +692,7 @@ async function runSendChat(chatProcessIndex = -1,arg:{
     for(const lorebook of postEverythingAssistantLorebooks){
         unformated.postEverything.push({
             role: lorebook.role,
-            content: risuChatParser(resolvePosition(lorebook.prompt), {chara: currentChar})
+            content: sheetStrip(risuChatParser(resolvePosition(lorebook.prompt), {chara: currentChar}), lorebook)
         })
     }
 
@@ -1122,7 +1149,7 @@ async function runSendChat(chatProcessIndex = -1,arg:{
     for(const depthPrompt of depthPrompts){
         const chat:OpenAIChat = {
             role: depthPrompt.role,
-            content: risuChatParser(resolvePosition(depthPrompt.prompt), {chara: currentChar})
+            content: sheetStrip(risuChatParser(resolvePosition(depthPrompt.prompt), {chara: currentChar}), depthPrompt)
         }
         currentTokens += await tokenizer.tokenizeChat(chat)
     }
@@ -1207,10 +1234,17 @@ async function runSendChat(chatProcessIndex = -1,arg:{
     for(const depthPrompt of depthPrompts){
         const chat:OpenAIChat = {
             role: depthPrompt.role,
-            content: risuChatParser(resolvePosition(depthPrompt.prompt), {chara: currentChar})
+            content: sheetStrip(risuChatParser(resolvePosition(depthPrompt.prompt), {chara: currentChar}), depthPrompt)
         }
         const depth = depthPrompt.pos === 'depth' ? (depthPrompt.depth) : (unformated.chats.length - depthPrompt.depth)
         unformated.chats.splice(depth,0,chat)
+    }
+
+    // Steering reroll being auto-continued: [.., old reply, OOC note, partial rewrite] so the
+    // model keeps writing the rewrite rather than reading the note as a request for another one.
+    if(steerChat && arg.continue){
+        if(promptTemplate) unformated.chats.splice(Math.max(0, unformated.chats.length - 1), 0, steerChat)
+        else unformated.chats.push(steerChat)
     }
 
     if(triggerResult){
@@ -1977,7 +2011,9 @@ async function runSendChat(chatProcessIndex = -1,arg:{
             chatAdditonalTokens: arg.chatAdditonalTokens,
             continue: true,
             signal: abortSignal,
-            usedContinueTokens: resultTokens
+            usedContinueTokens: resultTokens,
+            steer: arg.steer,
+            steerTarget: arg.steerTarget,
         })
     }
 
@@ -2022,7 +2058,9 @@ async function runSendChat(chatProcessIndex = -1,arg:{
         endGeneration(genKey, { keepPendingAbort: true, generationId })
         return await sendChat(chatProcessIndex, {
             responseStartedAt,
-            signal: abortSignal
+            signal: abortSignal,
+            steer: arg.steer,
+            steerTarget: arg.steerTarget,
         })
     }
 

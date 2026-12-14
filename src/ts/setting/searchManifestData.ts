@@ -86,6 +86,13 @@ export const searchManifestEntries: ManualSearchEntry[] = [
         route: SettingsRoute.OtherBots,
         subTab: 3,
     },
+    {
+        id: 'manual.otherbots.sheetSuite',
+        label: () => language.sheetSuite,
+        keywords: ['sheet suite', 'prompt', 'fill', 'reflect', 'steering', '시트 스위트', '빈칸 채우기', '대화 반영', '스티어링', '프롬프트'],
+        route: SettingsRoute.OtherBots,
+        subTab: 5,
+    },
 
     // Tab labels are otherwise only present in breadcrumbs.
     {

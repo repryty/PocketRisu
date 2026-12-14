@@ -1,6 +1,6 @@
 <script lang="ts">
     import { getActiveHypaV3Preset } from "src/ts/process/memory/memoryPresets";
-    import { untrack } from "svelte";
+    import { onDestroy, tick, untrack } from "svelte";
     import { language } from "../../lang";
     import { tokenizeAccurate } from "../../ts/tokenizer";
     import { saveImage as saveAsset, type character, getCurrentCharacter } from "../../ts/storage/database.svelte";
@@ -38,6 +38,17 @@ import ShButton from "../UI/GUI/ShButton.svelte";
     import { exportCharacterPackage, importPackageToCharacter } from "src/ts/characterPackage";
     import { confirmDeleteAllRegex, exportRegex, importRegex } from "src/ts/process/scripts";
     import SliderInput from "../UI/GUI/SliderInput.svelte";
+    import SheetPreviewModal from "../Suite/SheetPreviewModal.svelte";
+    import SheetTrackerModal from "../Suite/SheetTrackerModal.svelte";
+    import SheetRulesEditor from "../Suite/SheetRulesEditor.svelte";
+    import SheetHistoryModal from "../Suite/SheetHistoryModal.svelte";
+    import SheetRenameModal from "../Suite/SheetRenameModal.svelte";
+    import SheetReflectModal from "../Suite/SheetReflectModal.svelte";
+    import { ensureBaseline, flushHistory, flushHistorySaves, loadHistory } from "src/ts/suite/history";
+    import SheetHint from "../Suite/SheetHint.svelte";
+    import { SettingsIcon } from "@lucide/svelte";
+    import { findUnfilled, sheetOptionsFromSettings } from "src/ts/suite/sheet";
+    import { sheetJump, focusTextareaLine } from "src/ts/suite/jump";
 
     let iconRemoveMode = $state(false)
     let pkgIncludeCharacter = $state(true)
@@ -45,11 +56,92 @@ import ShButton from "../UI/GUI/ShButton.svelte";
     let pkgIncludePersona = $state(true)
     let pkgIncludeInlays = $state(false)
     let viewSubMenu = $state(0)
+    let sheetPreviewOpen = $state(false)
+    let sheetTrackerOpen = $state(false)
+    let sheetRulesOpen = $state(false)
+    let sheetHistoryOpen = $state(false)
+    let sheetRenameOpen = $state(false)
+    let sheetReflectOpen = $state(false)
     let emos:[string, string][] = $state([])
     // Undefined while no character is selected (id -1) or right after deletion —
     // the mobile shell keeps this component mounted in that state, so every
     // effect below and the template bail out instead of crashing on undefined.
     const currentCharacter = $derived(DBState.db.characters[$selectedCharID])
+
+    // Blank tracker count shown on the panel button. Typing changes one entry at a
+    // time, so counts are cached per text: only the edited entry is re-parsed.
+    let blankCountCache = new Map<string, number>()
+    let blankCountOpts = ''
+    const sheetBlankCount = $derived.by(() => {
+        const ch = currentCharacter
+        if (!ch || ch.type !== 'character') return 0
+        const opts = sheetOptionsFromSettings(ch.sheetSuite)
+        const optsKey = JSON.stringify(opts)
+        if (optsKey !== blankCountOpts) { blankCountCache = new Map(); blankCountOpts = optsKey }
+        const next = new Map<string, number>()
+        const count = (text: string) => {
+            let c = next.get(text) ?? blankCountCache.get(text)
+            if (c === undefined) c = findUnfilled(text, opts).length
+            next.set(text, c)
+            return c
+        }
+        let n = count(ch.desc ?? '')
+        for (const lore of ch.globalLore ?? []) {
+            if (lore.mode !== 'folder') n += count(lore.content ?? '')
+        }
+        blankCountCache = next
+        return n
+    })
+
+    // Sheet Suite edit history: record description / lorebook text changes
+    // after a short pause, and right away when the character changes or the
+    // editor closes.
+    let historyTimer: ReturnType<typeof setTimeout> | null = null
+    let historyChar: character | null = null
+    const flushPendingHistory = () => {
+        if (historyTimer) { clearTimeout(historyTimer); historyTimer = null }
+        if (historyChar) flushHistory(historyChar)
+    }
+    $effect(() => {
+        const ch = currentCharacter
+        if (!ch || ch.type !== 'character') return
+        ch.desc
+        for (const l of ch.globalLore ?? []) l.content
+        untrack(() => {
+            if (historyChar !== ch) {
+                flushPendingHistory()
+                historyChar = ch
+                ensureBaseline(ch)
+                void loadHistory(ch.chaId)
+                // History used to live on the character; it is kept apart now.
+                if ('sheetHistory' in ch) delete (ch as { sheetHistory?: unknown }).sheetHistory
+                return
+            }
+            if (historyTimer) clearTimeout(historyTimer)
+            historyTimer = setTimeout(() => { historyTimer = null; flushHistory(ch) }, 1500)
+        })
+    })
+    onDestroy(() => { flushPendingHistory(); void flushHistorySaves() })
+
+    // A jump from the blank tracker: the description is handled here, a
+    // lorebook entry by LoreBookList once the lorebook tab is shown.
+    $effect(() => {
+        const j = $sheetJump
+        if (!j) return
+        untrack(async () => {
+            if (j.kind === 'lore') {
+                $CharConfigSubMenu = 3
+                return
+            }
+            $CharConfigSubMenu = 0
+            await tick()
+            await new Promise(r => requestAnimationFrame(r))
+            const ta = document.getElementById('sheet-suite-desc')
+            if (ta instanceof HTMLTextAreaElement) focusTextareaLine(ta, j.line, (n, label) => language.sheetSuiteLandedAt.replace("{n}", String(n)).replace("{label}", label))
+            sheetJump.set(null)
+        })
+    })
+
     let iconButtonSize = window.innerWidth > 360 ? 24 as const : 20 as const
     let tokens = $state({
         desc: 0,
@@ -316,8 +408,74 @@ import ShButton from "../UI/GUI/ShButton.svelte";
         <span class="text-textcolor">{language.characterName}</span>
         <ShInput className="mt-2 mb-4" autocomplete="off" placeholder={language.characterName} bind:value={DBState.db.characters[$selectedCharID].name} />
         <span class="text-textcolor">{language.description} <Help key="charDesc"/></span>
-        <TextAreaInput highlight margin="both" autocomplete="off" bind:value={(DBState.db.characters[$selectedCharID] as character).desc}></TextAreaInput>
+        <TextAreaInput highlight margin="both" autocomplete="off" id="sheet-suite-desc" bind:value={(DBState.db.characters[$selectedCharID] as character).desc}></TextAreaInput>
         <span class="text-textcolor2 mb-6 text-sm">{tokens.desc} {language.tokens}</span>
+        {#if currentCharacter.type === 'character'}
+            {@const ch = currentCharacter as character}
+            <div class="border border-darkborderc rounded-md p-3 mb-6 flex flex-col gap-2 break-keep">
+                <span class="text-textcolor font-semibold">{language.sheetSuite}</span>
+                <div class="flex items-center gap-1">
+                    <CheckInput
+                        check={ch.sheetSuite?.stripBlank ?? false}
+                        onChange={(v) => { ch.sheetSuite = { ...(ch.sheetSuite ?? {}), stripBlank: v } }}
+                        name={language.sheetSuiteStripBlank}
+                        margin={false}
+                    />
+                    <SheetHint text={language.sheetSuiteStripBlankHint} />
+                    <button
+                        class="ml-auto p-1 rounded-md hover:text-textcolor"
+                        class:text-textcolor={sheetRulesOpen}
+                        class:text-textcolor2={!sheetRulesOpen}
+                        title={language.sheetSuiteRules}
+                        aria-label={language.sheetSuiteRules}
+                        aria-expanded={sheetRulesOpen}
+                        onclick={() => { sheetRulesOpen = !sheetRulesOpen }}
+                    >
+                        <SettingsIcon size={16} />
+                    </button>
+                </div>
+                {#if sheetRulesOpen}
+                    <div class="border-t border-darkborderc pt-2">
+                        <SheetRulesEditor char={ch} />
+                    </div>
+                {/if}
+                <div class="grid grid-cols-2 gap-1.5 mt-1">
+                    <ShButton className="w-full" onclick={() => { sheetTrackerOpen = true }}>
+                        <span>{language.sheetSuiteTracker}</span>
+                        {#if sheetBlankCount > 0}
+                            <span class="rounded-full bg-amber-500/20 text-amber-300 px-1.5 text-xs font-semibold tabular-nums">{sheetBlankCount}</span>
+                        {/if}
+                    </ShButton>
+                    <ShButton className="w-full" onclick={() => { sheetPreviewOpen = true }}>
+                        <span>{language.sheetSuitePreview}</span>
+                    </ShButton>
+                    <ShButton className="w-full" onclick={() => { flushPendingHistory(); sheetHistoryOpen = true }}>
+                        <span>{language.sheetSuiteHistory}</span>
+                    </ShButton>
+                    <ShButton className="w-full" onclick={() => { flushPendingHistory(); sheetRenameOpen = true }}>
+                        <span>{language.sheetSuiteRename}</span>
+                    </ShButton>
+                    <ShButton className="w-full col-span-2" onclick={() => { flushPendingHistory(); sheetReflectOpen = true }}>
+                        <span>{language.sheetSuiteReflect}</span>
+                    </ShButton>
+                </div>
+            </div>
+            {#if sheetTrackerOpen}
+                <SheetTrackerModal char={ch} onClose={() => { sheetTrackerOpen = false }} />
+            {/if}
+            {#if sheetHistoryOpen}
+                <SheetHistoryModal char={ch} onClose={() => { sheetHistoryOpen = false }} />
+            {/if}
+            {#if sheetReflectOpen}
+                <SheetReflectModal char={ch} onClose={() => { sheetReflectOpen = false }} />
+            {/if}
+            {#if sheetRenameOpen}
+                <SheetRenameModal char={ch} onClose={() => { sheetRenameOpen = false }} />
+            {/if}
+            {#if sheetPreviewOpen}
+                <SheetPreviewModal char={ch} onClose={() => { sheetPreviewOpen = false }} />
+            {/if}
+        {/if}
         <span class="text-textcolor">{language.firstMessage} <Help key="charFirstMessage"/></span>
         <TextAreaInput highlight margin="both" autocomplete="off" bind:value={DBState.db.characters[$selectedCharID].firstMessage}></TextAreaInput>
         <span class="text-textcolor2 mb-6 text-sm">{tokens.firstMsg} {language.tokens}</span>
