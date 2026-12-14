@@ -80,7 +80,7 @@ export function chatTranscript(messages: MessageLike[], charName: string, userNa
         .join('\n\n')
 }
 
-const SYSTEM = `너는 캐릭터 봇 제작을 돕는 편집자다. 봇의 시트(설명, 로어북 항목)와 대화 일부를 읽고, 대화에서 새로 확정된 사실을 시트에 반영할 수정안을 낸다.
+export const REFLECT_SYSTEM = `너는 캐릭터 봇 제작을 돕는 편집자다. 봇의 시트(설명, 로어북 항목)와 대화 일부를 읽고, 대화에서 새로 확정된 사실을 시트에 반영할 수정안을 낸다.
 
 규칙:
 - 대화에서 분명히 드러난 것만 반영한다. 추측하지 않는다.
@@ -96,7 +96,7 @@ const SYSTEM = `너는 캐릭터 봇 제작을 돕는 편집자다. 봇의 시�
 {"op":"newLore","title":"항목 제목","text":"항목 내용(여러 줄 가능)","reason":...}`
 
 /** The prompt for the auxiliary model. */
-export function buildReflectPrompt(char: ReflectCharLike, messages: MessageLike[], pickedIn: Iterable<number>, userName: string, opts: SheetOptions = {}) {
+export function buildReflectPrompt(char: ReflectCharLike, messages: MessageLike[], pickedIn: Iterable<number>, userName: string, opts: SheetOptions = {}, system: string = REFLECT_SYSTEM) {
     const picked = [...pickedIn]
     const charName = char.name || 'char'
     const parts: string[] = []
@@ -108,7 +108,7 @@ export function buildReflectPrompt(char: ReflectCharLike, messages: MessageLike[
     }
     const user = `## 시트\n\n${parts.join('\n\n')}\n\n## 대화\n\n${chatTranscript(messages, charName, userName, picked)}\n\n## 수정안 (JSON 배열)`
     return [
-        { role: 'system' as const, content: SYSTEM },
+        { role: 'system' as const, content: system },
         { role: 'user' as const, content: user },
     ]
 }

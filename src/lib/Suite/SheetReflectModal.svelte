@@ -4,6 +4,8 @@
     import { untrack } from "svelte"
     import { tokenize } from "src/ts/tokenizer"
     import { language } from "src/lang"
+    import { DBState } from "src/ts/stores.svelte"
+    import { suitePrompt } from "src/ts/suite/prompts"
     import type { character } from "src/ts/storage/database.svelte"
     import { requestChatData } from "src/ts/process/request/request"
     import { getUserName } from "src/ts/util"
@@ -83,7 +85,7 @@
         abort?.abort()
         abort = new AbortController()
         snapshot = new Map(reflectSources(char).map((s) => [targetId(s.target), s.text]))
-        const prompt = buildReflectPrompt(char, messages, chosenIdx, userName, sheetOpts)
+        const prompt = buildReflectPrompt(char, messages, chosenIdx, userName, sheetOpts, suitePrompt(DBState.db.sheetSuitePrompts, 'reflect'))
         try {
             const res = await requestChatData({
                 formated: prompt,

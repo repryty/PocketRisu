@@ -629,6 +629,12 @@ export const helpEn = {
             "A memo / identifier for this persona. Useful for distinguishing multiple personas that share the same display name.",
         personaDescription:
             "Persona information. Embedded into the system prompt sent to the model so it recognizes who the user is. Example: \"<user> is a 20 year old woman who normally speaks calmly.\"",
+        sheetSuitePromptFill:
+            "System instruction the ✨ candidate buttons in the blank list send to the auxiliary model. The sheet (with line numbers) and the blanks to fill follow it. The reply must be a JSON object like {\"line\":[\"candidate\",…]}.",
+        sheetSuitePromptReflect:
+            "System instruction Reflect chat sends to the auxiliary model. The relevant sheets and the picked messages follow it. The reply must be a JSON array of replace/insert/newLore items.",
+        sheetSuitePromptSteer:
+            "Message added at the end of the main prompt on a steering reroll. {{slot}} is replaced by your direction; without {{slot}} the direction goes on the next line.",
         personaDescribePrompt:
             "Prompt sent to the main model together with the persona image when you press \"Generate sheet from image\" in the persona settings. The response is written into the persona description.",
         personaLargePortrait:

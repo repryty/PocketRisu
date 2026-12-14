@@ -29,7 +29,7 @@ export interface FillSource {
     text: string
 }
 
-const SYSTEM = `너는 캐릭터 봇 제작을 돕는 작가다. 시트의 빈칸마다 넣을 값 후보를 ${FILL_CANDIDATES}개씩 낸다.
+export const FILL_SYSTEM = `너는 캐릭터 봇 제작을 돕는 작가다. 시트의 빈칸마다 넣을 값 후보를 ${FILL_CANDIDATES}개씩 낸다.
 
 규칙:
 - 시트의 다른 내용과 맞아야 한다. 이미 적힌 설정을 바꾸지 않는다.
@@ -48,7 +48,7 @@ function numbered(text: string): string {
  * The prompt asking for candidates for `fields` of `source`. `context` is the
  * bot description when `source` is a lorebook entry, so the entry fits the bot.
  */
-export function buildFillPrompt(source: FillSource, fields: UnfilledField[], context?: FillSource) {
+export function buildFillPrompt(source: FillSource, fields: UnfilledField[], context?: FillSource, system: string = FILL_SYSTEM) {
     const want = fields.map((f) => {
         const path = f.path.length ? `${f.path.join(' › ')} › ` : ''
         return `- ${f.line + 1}행: ${path}${f.label}${f.value ? ` (안내: ${f.value})` : ''}`
@@ -58,7 +58,7 @@ export function buildFillPrompt(source: FillSource, fields: UnfilledField[], con
     parts.push(`## 시트: ${source.title}\n\`\`\`\n${numbered(source.text)}\n\`\`\``)
     parts.push(`## 채울 빈칸\n${want}\n\n## 후보 (JSON 객체)`)
     return [
-        { role: 'system' as const, content: SYSTEM },
+        { role: 'system' as const, content: system },
         { role: 'user' as const, content: parts.join('\n\n') },
     ]
 }

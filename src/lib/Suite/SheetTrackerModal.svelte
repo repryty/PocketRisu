@@ -2,6 +2,8 @@
     import { ArrowUpRightIcon, CheckIcon, DicesIcon, LoaderCircleIcon, SparklesIcon, Undo2Icon, XIcon } from "@lucide/svelte"
     import { onDestroy, tick } from "svelte"
     import { language } from "src/lang"
+    import { DBState } from "src/ts/stores.svelte"
+    import { suitePrompt } from "src/ts/suite/prompts"
     import type { character } from "src/ts/storage/database.svelte"
     import { classifySheetLines, fillField, findUnfilled, sheetOptionsFromSettings, type UnfilledField } from "src/ts/suite/sheet"
     import { sheetJump, type SheetJump } from "src/ts/suite/jump"
@@ -155,7 +157,7 @@
         aborts.add(abort)
         try {
             const res = await requestChatData({
-                formated: buildFillPrompt({ title: g.title, text: readSource(g.source) }, rows, contextFor(g)),
+                formated: buildFillPrompt({ title: g.title, text: readSource(g.source) }, rows, contextFor(g), suitePrompt(DBState.db.sheetSuitePrompts, 'fill')),
                 currentChar: char,
                 temperature: 0.9,
                 maxTokens: 2000,

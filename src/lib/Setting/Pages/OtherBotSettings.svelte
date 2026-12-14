@@ -21,6 +21,7 @@
     import { getCharImage } from "src/ts/characters";
     import { alertError, notifySuccess, notifyError } from "src/ts/alert";
     import { defaultPersonaDescribePrompt } from "src/ts/storage/defaultPrompts";
+    import { SUITE_PROMPT_DEFAULTS, type SuitePromptKind } from "src/ts/suite/prompts";
 
 
 
@@ -184,6 +185,22 @@
     }
 
     // Row-layout field descriptor for SettingRowLayout (label + inline help).
+    const suitePromptFields: { kind: SuitePromptKind, label: string, helpKey: string }[] = [
+        { kind: 'fill', label: language.sheetSuitePromptFill, helpKey: 'sheetSuitePromptFill' },
+        { kind: 'reflect', label: language.sheetSuitePromptReflect, helpKey: 'sheetSuitePromptReflect' },
+        { kind: 'steer', label: language.sheetSuitePromptSteer, helpKey: 'sheetSuitePromptSteer' },
+    ]
+    // The text boxes show the default until edited; a box equal to the default (or empty) stores nothing.
+    let suiteDrafts = $state<Record<SuitePromptKind, string>>(Object.fromEntries(
+        (['fill', 'reflect', 'steer'] as SuitePromptKind[]).map((k) => [k, DBState.db.sheetSuitePrompts?.[k]?.trim() ? DBState.db.sheetSuitePrompts[k]! : SUITE_PROMPT_DEFAULTS[k]]),
+    ) as Record<SuitePromptKind, string>)
+    function setSuitePrompt(kind: SuitePromptKind, value: string) {
+        const next = { ...(DBState.db.sheetSuitePrompts ?? {}) }
+        if (value.trim() && value !== SUITE_PROMPT_DEFAULTS[kind]) next[kind] = value
+        else delete next[kind]
+        DBState.db.sheetSuitePrompts = next
+    }
+
     function f(id: string, label: string, helpKey?: string): SettingItem {
         return { id: `otherBots.${id}`, type: 'custom', fallbackLabel: label, helpKey }
     }
@@ -195,6 +212,7 @@
     { label: language.emotionImage, value: 2 },
     { label: language.imageGeneration, value: 3 },
     { label: language.personaSheet, value: 4 },
+    { label: language.sheetSuite, value: 5 },
 ]} bind:selected={$OtherBotsSubmenuIndex} />
 
 {#if $OtherBotsSubmenuIndex === 3}
@@ -1047,6 +1065,32 @@
     <div class="mt-2">
         <ShButton size="sm" variant="outline" onclick={() => DBState.db.personaDescribePrompt = defaultPersonaDescribePrompt}>{language.personaDescribePromptReset}</ShButton>
     </div>
+</div>
+{/if}
+
+{#if $OtherBotsSubmenuIndex === 5}
+<div class="flex flex-col gap-5 py-3">
+    <p class="text-sm text-textcolor2">{language.sheetSuitePromptsHint}</p>
+    {#each suitePromptFields as field (field.kind)}
+        {@const custom = !!DBState.db.sheetSuitePrompts?.[field.kind]?.trim()}
+        <div class="flex flex-col gap-1">
+            <div class="flex items-center gap-2">
+                <SettingFieldLabel label={field.label} helpKey={field.helpKey} />
+                {#if custom}<span class="shrink-0 whitespace-nowrap rounded-full bg-white/10 px-1.5 text-xs text-textcolor">{language.sheetSuitePromptCustom}</span>{/if}
+            </div>
+            <TextAreaInput
+                className="mt-1"
+                autocomplete="off"
+                height={field.kind === 'steer' ? '20' : 'default'}
+                bind:value={suiteDrafts[field.kind]}
+                optimaizedInput={false}
+                onInput={() => setSuitePrompt(field.kind, suiteDrafts[field.kind])}
+            />
+            <div class="mt-1">
+                <ShButton size="sm" variant="outline" disabled={!custom} onclick={() => { setSuitePrompt(field.kind, ''); suiteDrafts[field.kind] = SUITE_PROMPT_DEFAULTS[field.kind] }}>{language.personaDescribePromptReset}</ShButton>
+            </div>
+        </div>
+    {/each}
 </div>
 {/if}
 

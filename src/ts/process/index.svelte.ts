@@ -8,6 +8,7 @@ import { alertError, notifyError } from "../alert";
 import { parseChatML } from "../parser/chatML";
 import { loadLoreBookV3Prompt } from "./lorebook.svelte";
 import { rememberSteerTarget, steeringPrompt } from '../suite/steer'
+import { suitePrompt } from '../suite/prompts'
 import { sheetOptionsFor, stripBlankFields } from "../suite/sheet";
 import { findCharacterbyId, getAuthorNoteDefaultText, getPersonaPrompt, getUserName, isLastCharPunctuation, trimUntilPunctuation, parseToggleSyntax, prebuiltAssetCommand } from "../util";
 import { requestChatData } from "./request/request";
@@ -677,7 +678,7 @@ async function runSendChat(chatProcessIndex = -1,arg:{
 
     // Steering reroll: the OOC rewrite note goes after everything but an assistant prefill.
     // On an auto-continue of the rewrite, the note goes before the reply being continued instead (below).
-    const steerChat = steeringPrompt(arg.steer)
+    const steerChat = steeringPrompt(arg.steer, suitePrompt(DBState.db.sheetSuitePrompts, 'steer'))
     if(steerChat && !arg.continue){
         unformated.postEverything.push(steerChat)
     }
