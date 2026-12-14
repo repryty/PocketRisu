@@ -10,7 +10,7 @@
 import { applyPatch, diffLines, structuredPatch } from 'diff'
 import { v4 } from 'uuid'
 
-export type SheetEditSource = 'manual' | 'fill' | 'revert'
+export type SheetEditSource = 'manual' | 'fill' | 'revert' | 'rename'
 
 export interface SheetEditTarget {
     kind: 'desc' | 'lore'

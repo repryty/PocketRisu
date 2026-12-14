@@ -42,6 +42,7 @@ import ShButton from "../UI/GUI/ShButton.svelte";
     import SheetTrackerModal from "../Suite/SheetTrackerModal.svelte";
     import SheetRulesEditor from "../Suite/SheetRulesEditor.svelte";
     import SheetHistoryModal from "../Suite/SheetHistoryModal.svelte";
+    import SheetRenameModal from "../Suite/SheetRenameModal.svelte";
     import { ensureBaseline, flushHistory } from "src/ts/suite/history";
     import SheetHint from "../Suite/SheetHint.svelte";
     import { SettingsIcon } from "@lucide/svelte";
@@ -58,6 +59,7 @@ import ShButton from "../UI/GUI/ShButton.svelte";
     let sheetTrackerOpen = $state(false)
     let sheetRulesOpen = $state(false)
     let sheetHistoryOpen = $state(false)
+    let sheetRenameOpen = $state(false)
     let emos:[string, string][] = $state([])
     // Undefined while no character is selected (id -1) or right after deletion —
     // the mobile shell keeps this component mounted in that state, so every
@@ -419,7 +421,7 @@ import ShButton from "../UI/GUI/ShButton.svelte";
                         <SheetRulesEditor char={ch} />
                     </div>
                 {/if}
-                <div class="grid grid-cols-3 gap-1.5 mt-1">
+                <div class="grid grid-cols-2 gap-1.5 mt-1">
                     <ShButton className="w-full" onclick={() => { sheetTrackerOpen = true }}>
                         <span>{language.sheetSuiteTracker}</span>
                         {#if sheetBlankCount > 0}
@@ -432,6 +434,9 @@ import ShButton from "../UI/GUI/ShButton.svelte";
                     <ShButton className="w-full" onclick={() => { flushPendingHistory(); sheetHistoryOpen = true }}>
                         <span>{language.sheetSuiteHistory}</span>
                     </ShButton>
+                    <ShButton className="w-full" onclick={() => { flushPendingHistory(); sheetRenameOpen = true }}>
+                        <span>{language.sheetSuiteRename}</span>
+                    </ShButton>
                 </div>
             </div>
             {#if sheetTrackerOpen}
@@ -439,6 +444,9 @@ import ShButton from "../UI/GUI/ShButton.svelte";
             {/if}
             {#if sheetHistoryOpen}
                 <SheetHistoryModal char={ch} onClose={() => { sheetHistoryOpen = false }} />
+            {/if}
+            {#if sheetRenameOpen}
+                <SheetRenameModal char={ch} onClose={() => { sheetRenameOpen = false }} />
             {/if}
             {#if sheetPreviewOpen}
                 <SheetPreviewModal char={ch} onClose={() => { sheetPreviewOpen = false }} />

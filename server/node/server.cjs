@@ -4387,6 +4387,30 @@ app.get('/api/list', async (req, res, next) => {
     }
 });
 
+// ─── /api/suite/names — Sheet Suite random name generator ────────────────────
+app.get('/api/suite/names', async (req, res, next) => {
+    if(!await checkAuth(req, res)){
+        return;
+    }
+    const { getNameGenerator, NameError } = require('./names.cjs');
+    try {
+        const q = req.query;
+        const str = (v) => (typeof v === 'string' && v !== '' ? v : undefined);
+        const names = getNameGenerator().generate({
+            count: q.count === undefined ? undefined : Number(q.count),
+            scope: str(q.scope),
+            country: str(q.country),
+            gender: str(q.gender),
+            uniform: q.uniform === '1' || q.uniform === 'true',
+            seed: q.seed === undefined ? undefined : Number(q.seed),
+        });
+        res.send({ success: true, names });
+    } catch (error) {
+        if (error instanceof NameError) return res.status(400).send({ success: false, error: error.message });
+        next(error);
+    }
+});
+
 // ─── /api/logs — client-side error/warning/info log persistence ───────────────
 const LOGS_POST_MAX_ENTRIES = 1000;
 app.post('/api/logs', async (req, res, next) => {

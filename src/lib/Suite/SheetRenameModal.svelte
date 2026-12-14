@@ -1,0 +1,227 @@
+<script lang="ts">
+    import { ArrowRightIcon, DicesIcon, XIcon } from "@lucide/svelte"
+    import { untrack } from "svelte"
+    import { language } from "src/lang"
+    import type { character } from "src/ts/storage/database.svelte"
+    import { planRename, type RenameChange, type RenameScope } from "src/ts/suite/rename"
+    import { fetchNames, type GeneratedName, type NameGender, type NameQuery } from "src/ts/suite/names"
+    import { recordWrite } from "src/ts/suite/history"
+
+    interface Props {
+        char: character
+        onClose: () => void
+    }
+    let { char, onClose }: Props = $props()
+
+    let keyword = $state(untrack(() => char.name ?? ''))
+    let name = $state('')
+    let scopes = $state<Record<RenameScope, boolean>>({ bot: true, lore: true, chat: false })
+    let message = $state<string | null>(null)
+
+    // ── Name suggestions (server/node/names.cjs) ──
+    type Region = 'KR' | 'JP' | 'EU' | 'ALL'
+    const REGIONS: { id: Region, label: string, query: NameQuery }[] = [
+        { id: 'KR', label: language.sheetSuiteRenameKR, query: { country: 'KR' } },
+        { id: 'JP', label: language.sheetSuiteRenameJP, query: { country: 'JP' } },
+        { id: 'EU', label: language.sheetSuiteRenameEU, query: { scope: 'europe' } },
+        { id: 'ALL', label: language.sheetSuiteRenameAll, query: { scope: 'extended' } },
+    ]
+    const GENDERS: { id: NameGender, label: string }[] = [
+        { id: 'random', label: language.sheetSuiteRenameAny },
+        { id: 'female', label: language.sheetSuiteRenameFemale },
+        { id: 'male', label: language.sheetSuiteRenameMale },
+    ]
+    let region = $state<Region>('KR')
+    let gender = $state<NameGender>('random')
+    let withSurname = $state(false)
+    let candidates = $state<GeneratedName[]>([])
+    let loading = $state(false)
+    let namesError = $state(false)
+    let rollSeq = 0
+
+    async function roll() {
+        const seq = ++rollSeq
+        loading = true
+        namesError = false
+        try {
+            const q = REGIONS.find((r) => r.id === region)!.query
+            const out = await fetchNames({ ...q, gender, count: 8 })
+            if (seq === rollSeq) candidates = out
+        } catch {
+            if (seq === rollSeq) { candidates = []; namesError = true }
+        } finally {
+            if (seq === rollSeq) loading = false
+        }
+    }
+
+    $effect(() => {
+        region; gender
+        roll()
+    })
+
+    const display = (n: GeneratedName) => (withSurname ? n.name : n.given)
+
+    // ── Plan ──
+    const messages = $derived(char.chats?.[char.chatPage]?.message ?? null)
+    const plan = $derived.by(() => {
+        const set = new Set<RenameScope>((Object.keys(scopes) as RenameScope[]).filter((k) => scopes[k]))
+        return planRename(char, messages, keyword.trim(), name.trim(), set)
+    })
+    const total = $derived(plan.reduce((a, c) => a + c.count, 0))
+    const countFor = (scope: RenameScope) => {
+        const set = new Set<RenameScope>([scope])
+        return planRename(char, messages, keyword.trim(), name.trim() || '\u0000', set).reduce((a, c) => a + c.count, 0)
+    }
+
+    function fieldLabel(c: RenameChange): string {
+        switch (c.field) {
+            case 'desc': return language.sheetSuiteFieldDesc
+            case 'personality': return language.sheetSuiteFieldPersonality
+            case 'scenario': return language.sheetSuiteFieldScenario
+            case 'firstMessage': return language.sheetSuiteFieldFirstMessage
+            case 'altGreeting': return language.sheetSuiteFieldAltGreeting.replace('{n}', c.title ?? '')
+            case 'exampleMessage': return language.sheetSuiteFieldExample
+            case 'loreTitle': return `${c.title || '(untitled)'} · ${language.sheetSuiteFieldLoreTitle}`
+            case 'loreKey': return `${c.title || '(untitled)'} · ${language.sheetSuiteFieldLoreKey}`
+            case 'lore': return c.title || '(untitled)'
+            case 'chat': return language.sheetSuiteFieldChat.replace('{n}', c.title ?? '')
+        }
+        return c.field
+    }
+
+    const CONTEXT = 14
+    const MAX_SNIPPETS = 3
+    function snippets(c: RenameChange) {
+        const flat = (s: string) => s.replace(/\s+/g, ' ')
+        return c.spans.slice(0, MAX_SNIPPETS).map((sp) => {
+            const from = Math.max(0, sp.start - CONTEXT)
+            const to = Math.min(c.before.length, sp.end + CONTEXT)
+            return {
+                pre: (from > 0 ? '…' : '') + flat(c.before.slice(from, sp.start)),
+                old: c.before.slice(sp.start, sp.end),
+                neu: sp.replacement,
+                post: flat(c.before.slice(sp.end, to)) + (to < c.before.length ? '…' : ''),
+            }
+        })
+    }
+
+    function apply() {
+        if (!plan.length) return
+        const n = total
+        const changes = plan
+        recordWrite(char, 'rename', () => { for (const c of changes) c.apply() })
+        message = language.sheetSuiteRenameDone.replace('{n}', String(n))
+        keyword = name.trim()
+    }
+</script>
+
+<div class="fixed inset-0 z-50 bg-black/50 flex justify-center items-center p-2 sm:p-6" role="presentation" onclick={onClose}>
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="bg-darkbg border border-darkborderc rounded-md w-full max-w-xl max-h-full flex flex-col break-keep" onclick={(e) => e.stopPropagation()}>
+        <div class="flex items-center gap-2 px-4 py-3 border-b border-darkborderc">
+            <h2 class="text-xl font-bold text-textcolor">{language.sheetSuiteRename}</h2>
+            <div class="flex-1"></div>
+            <button class="p-1 text-textcolor2 hover:text-textcolor" onclick={onClose} aria-label="close"><XIcon size={20} /></button>
+        </div>
+
+        <div class="px-4 py-3 flex flex-col gap-3 border-b border-darkborderc">
+            <div class="flex items-end gap-2">
+                <label class="flex-1 min-w-0 flex flex-col gap-1">
+                    <span class="text-xs text-textcolor2">{language.sheetSuiteRenameFrom}</span>
+                    <input class="sheet-rename-from bg-darkbutton border border-darkborderc focus:border-borderc rounded px-2 py-1.5 text-textcolor outline-hidden" bind:value={keyword} oninput={() => { message = null }} />
+                </label>
+                <ArrowRightIcon size={18} class="text-textcolor2 mb-2 shrink-0" />
+                <label class="flex-1 min-w-0 flex flex-col gap-1">
+                    <span class="text-xs text-textcolor2">{language.sheetSuiteRenameTo}</span>
+                    <input class="sheet-rename-to bg-darkbutton border border-darkborderc focus:border-borderc rounded px-2 py-1.5 text-textcolor outline-hidden" bind:value={name} oninput={() => { message = null }} />
+                </label>
+            </div>
+
+            <div class="flex flex-col gap-1.5">
+                <div class="flex items-center gap-1.5 flex-wrap text-sm">
+                    <span class="text-xs text-textcolor2 mr-1">{language.sheetSuiteRenameCandidates}</span>
+                    <div class="flex rounded border border-darkborderc overflow-hidden">
+                        {#each REGIONS as r (r.id)}
+                            <button class="px-2 py-0.5" class:bg-selected={region === r.id} class:text-textcolor={region === r.id} class:text-textcolor2={region !== r.id} onclick={() => { region = r.id }}>{r.label}</button>
+                        {/each}
+                    </div>
+                    <div class="flex rounded border border-darkborderc overflow-hidden">
+                        {#each GENDERS as g (g.id)}
+                            <button class="px-2 py-0.5" class:bg-selected={gender === g.id} class:text-textcolor={gender === g.id} class:text-textcolor2={gender !== g.id} onclick={() => { gender = g.id }}>{g.label}</button>
+                        {/each}
+                    </div>
+                    <label class="flex items-center gap-1 text-textcolor2 ml-1 cursor-pointer">
+                        <input type="checkbox" bind:checked={withSurname} class="accent-current" />
+                        {language.sheetSuiteRenameWithSurname}
+                    </label>
+                    <div class="flex-1"></div>
+                    <button class="p-1 rounded text-textcolor2 hover:text-textcolor" class:animate-spin={loading} title={language.sheetSuiteRenameReroll} aria-label={language.sheetSuiteRenameReroll} onclick={roll}><DicesIcon size={17} /></button>
+                </div>
+                <div class="flex flex-wrap gap-1.5 min-h-7">
+                    {#if namesError}
+                        <span class="text-sm text-rose-300">{language.sheetSuiteRenameNamesError}</span>
+                    {/if}
+                    {#each candidates as c, i (i + c.name)}
+                        <button
+                            class="sheet-rename-candidate rounded-full border px-2.5 py-0.5 text-sm transition-colors"
+                            class:border-borderc={name === display(c)}
+                            class:bg-selected={name === display(c)}
+                            class:border-darkborderc={name !== display(c)}
+                            title={`${c.name} · ${c.country_name}`}
+                            onclick={() => { name = display(c); message = null }}
+                        >{display(c)}</button>
+                    {/each}
+                </div>
+            </div>
+
+            <div class="flex items-center gap-3 text-sm flex-wrap">
+                {#each [['bot', language.sheetSuiteRenameScopeBot], ['lore', language.sheetSuiteRenameScopeLore], ['chat', language.sheetSuiteRenameScopeChat]] as [id, label] (id)}
+                    {@const n = countFor(id as RenameScope)}
+                    <label class="flex items-center gap-1.5 cursor-pointer text-textcolor">
+                        <input type="checkbox" bind:checked={scopes[id as RenameScope]} />
+                        {label}
+                        <span class="rounded-full px-1.5 text-xs tabular-nums" class:bg-white-10={n > 0} class:text-textcolor2={n === 0}>{n}</span>
+                    </label>
+                {/each}
+            </div>
+        </div>
+
+        <div class="overflow-y-auto px-4 py-3 flex flex-col gap-2 min-h-24">
+            {#if message}
+                <div class="rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 px-3 py-2 text-sm">{message}</div>
+            {/if}
+            {#each plan as c, i (i)}
+                <div class="border border-darkborderc rounded-md px-3 py-2">
+                    <div class="flex items-center gap-2 mb-1">
+                        <span class="text-sm font-semibold text-textcolor truncate">{fieldLabel(c)}</span>
+                        <span class="rounded-full bg-white/10 text-textcolor px-1.5 text-xs tabular-nums">{c.count}</span>
+                    </div>
+                    {#each snippets(c) as s, si (si)}
+                        <div class="text-sm text-textcolor2 leading-relaxed break-all">{s.pre}<span class="text-rose-300 line-through decoration-rose-400/60">{s.old}</span><span class="text-emerald-300 font-semibold">{s.neu}</span>{s.post}</div>
+                    {/each}
+                    {#if c.spans.length > MAX_SNIPPETS}
+                        <div class="text-xs text-textcolor2">+{c.spans.length - MAX_SNIPPETS}</div>
+                    {/if}
+                </div>
+            {:else}
+                {#if !message}
+                    <span class="text-textcolor2 text-sm py-6 text-center">{keyword.trim() && name.trim() ? language.sheetSuiteRenameNoMatch : language.sheetSuiteRenameHint}</span>
+                {/if}
+            {/each}
+        </div>
+
+        <div class="flex items-center gap-2 px-4 py-3 border-t border-darkborderc">
+            <span class="text-xs text-textcolor2 flex-1">{language.sheetSuiteRenameHint}</span>
+            <button
+                class="sheet-rename-apply rounded-md px-3 py-1.5 text-sm font-semibold bg-borderc text-white disabled:opacity-40 disabled:cursor-not-allowed"
+                disabled={total === 0}
+                onclick={apply}
+            >{language.sheetSuiteRenameApply.replace('{n}', String(total))}</button>
+        </div>
+    </div>
+</div>
+
+<style>
+    .bg-white-10 { background-color: rgba(255, 255, 255, 0.1); color: var(--risu-theme-textcolor); }
+</style>
