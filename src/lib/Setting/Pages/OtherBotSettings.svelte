@@ -1070,6 +1070,19 @@
 
 {#if $OtherBotsSubmenuIndex === 5}
 <div class="flex flex-col gap-5 py-3">
+    <div class="flex flex-col gap-1">
+        <SettingFieldLabel label={language.sheetSuitePreset} />
+        <p class="text-sm text-textcolor2">{language.sheetSuitePresetHint}</p>
+        <TextAreaInput
+            className="mt-1"
+            autocomplete="off"
+            bind:value={() => DBState.db.sheetSuitePreset ?? language.sheetSuitePresetDefault, (text) => DBState.db.sheetSuitePreset = text}
+            optimaizedInput={false}
+        />
+        <div class="mt-1">
+            <ShButton size="sm" variant="outline" disabled={DBState.db.sheetSuitePreset == null} onclick={() => { delete DBState.db.sheetSuitePreset }}>{language.personaDescribePromptReset}</ShButton>
+        </div>
+    </div>
     <p class="text-sm text-textcolor2">{language.sheetSuitePromptsHint}</p>
     {#each suitePromptFields as field (field.kind)}
         {@const custom = !!DBState.db.sheetSuitePrompts?.[field.kind]?.trim()}

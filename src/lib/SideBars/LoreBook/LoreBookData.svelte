@@ -3,7 +3,7 @@
     import { v4 } from "uuid";
     import { language } from "../../../lang";
     import { getCurrentCharacter, getCurrentChat, type loreBook } from "../../../ts/storage/database.svelte";
-    import { alertConfirm, alertMd, alertSelect } from "../../../ts/alert";
+    import { alertConfirm, alertMd } from "../../../ts/alert";
     import Check from "../../UI/GUI/CheckInput.svelte";
     import Help from "../../Others/Help.svelte";
     import TextInput from "../../UI/GUI/TextInput.svelte";
@@ -13,12 +13,9 @@
     import { DBState } from "src/ts/stores.svelte";
     import LoreBookList from "./LoreBookList.svelte";
 
-    async function insertPreset() {
-        const presets = [language.sheetSuitePerson, language.sheetSuitePlace, language.sheetSuiteEvent]
-        const index = parseInt(await alertSelect(presets.map(p => p.split('\n')[0]), language.sheetSuiteInsert))
-        const preset = presets[index]
-        if (!preset) return
-        value.content = (value.content ? value.content + '\n\n' : '') + '## ' + preset
+    function insertPreset() {
+        const preset = DBState.db.sheetSuitePreset
+        value.content = (value.content ? value.content + '\n\n' : '') + (preset?.trim() ? preset : language.sheetSuitePresetDefault)
     }
 
     interface Props {

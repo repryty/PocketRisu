@@ -1262,6 +1262,7 @@ export interface Database{
     useAutoSuggestions:boolean
     autoSuggestPrompt:string
     personaDescribePrompt:string
+    sheetSuitePreset?: string
     /** Sheet Suite prompt overrides; empty = built-in default. */
     sheetSuitePrompts?: { fill?: string, reflect?: string, steer?: string }
     autoSuggestPrefix:string
