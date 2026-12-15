@@ -51,17 +51,32 @@
     })
     const chosenTokens = $derived(chosenIdx.reduce((a, i) => a + (tokens[i] ?? 0), 0))
     // The sheets go along with the messages: show their share of the cost too.
-    // Only the sheets the prompt will carry: the description, entries with blanks, and entries the picked messages mention.
     const sheetOpts = $derived(sheetOptionsFromSettings(char.sheetSuite))
-    const relevant = $derived(relevantSources(char, messages, chosenIdx, sheetOpts))
+    const sheets = $derived(reflectSources(char))
+    let manual = $state<string[] | null>(null)
+    const relevant = $derived.by(() => {
+        if (manual === null) return relevantSources(char, messages, chosenIdx, sheetOpts)
+        const ids = new Set(manual)
+        return sheets.filter(s => ids.has(targetId(s.target)))
+    })
+    const selectedIds = $derived(new Set(relevant.map(s => targetId(s.target))))
+    function toggleSheet(id: string) {
+        const ids = new Set(selectedIds)
+        if (ids.has(id)) ids.delete(id)
+        else ids.add(id)
+        manual = [...ids]
+    }
     const sheetTokenCache = new Map<string, number>()
     let sheetTokens = $state<number | null>(null)
     $effect(() => {
         const texts = relevant.map((s) => s.text)
         // Wait for the picker to settle (and the first paint) before tokenizing.
+        sheetTokens = null
+        let cancelled = false
         const timer = setTimeout(async () => {
             let sum = 0
             for (const t of texts) {
+                if (cancelled) return
                 let n = sheetTokenCache.get(t)
                 if (n === undefined) {
                     try { n = await tokenize(t) } catch { n = 0 }
@@ -69,9 +84,9 @@
                 }
                 sum += n
             }
-            sheetTokens = sum
+            if (!cancelled) sheetTokens = sum
         }, 150)
-        return () => clearTimeout(timer)
+        return () => { cancelled = true; clearTimeout(timer) }
     })
     function pickRecent(n: number) {
         for (const [k, { i }] of candidates.entries()) chosen[i] = k < n
@@ -84,8 +99,9 @@
         message = null
         abort?.abort()
         abort = new AbortController()
-        snapshot = new Map(reflectSources(char).map((s) => [targetId(s.target), s.text]))
-        const prompt = buildReflectPrompt(char, messages, chosenIdx, userName, sheetOpts, suitePrompt(DBState.db.sheetSuitePrompts, 'reflect'))
+        const selected = manual === null ? undefined : relevant
+        snapshot = new Map(relevant.map((s) => [targetId(s.target), s.text]))
+        const prompt = buildReflectPrompt(char, messages, chosenIdx, userName, sheetOpts, suitePrompt(DBState.db.sheetSuitePrompts, 'reflect'), selected)
         try {
             const res = await requestChatData({
                 formated: prompt,
@@ -101,7 +117,7 @@
                 error = res.type === 'fail' ? res.result : 'Unexpected response type'
                 return
             }
-            const parsed = parseReflectResponse(res.result, char)
+            const parsed = parseReflectResponse(res.result, char, selected)
             if (!parsed) {
                 phase = 'error'
                 error = language.sheetSuiteReflectParseError
@@ -206,6 +222,23 @@
                 <div class="rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 px-3 py-2 text-sm">{message}</div>
             {/if}
             {#if phase === 'idle'}
+                <section class="rounded-md border border-darkborderc text-sm">
+                    <div class="flex items-center flex-wrap gap-2 px-3 py-2">
+                        <strong class="flex-1">{language.sheetSuiteTargets} ({relevant.length}/{sheets.length})</strong>
+                        <button class="rounded border border-darkborderc px-2 py-1 text-xs" class:bg-borderc={manual === null} aria-pressed={manual === null} onclick={() => manual = null}>{language.sheetSuiteAuto}</button>
+                        <button class="text-xs text-textcolor2 hover:text-textcolor" onclick={() => manual = []}>{language.sheetSuiteReflectPickNone}</button>
+                    </div>
+                    <div class="max-h-40 overflow-y-auto">
+                        {#each sheets as sheet (targetId(sheet.target))}
+                            {@const id = targetId(sheet.target)}
+                            <label class="flex items-center gap-2 px-3 py-1 cursor-pointer hover:bg-selected/20">
+                                <input type="checkbox" checked={selectedIds.has(id)} onchange={() => toggleSheet(id)} />
+                                <span class="truncate">{sheet.target.kind === 'desc' ? language.description : sheet.title}</span>
+                                {#if sheet.target.kind === 'lore'}<small class="text-textcolor2">#{sheet.target.index}</small>{/if}
+                            </label>
+                        {/each}
+                    </div>
+                </section>
                 <div class="flex items-center gap-2 flex-wrap">
                     <p class="text-textcolor2 text-sm flex-1 min-w-48">{language.sheetSuiteReflectIntro}</p>
                     <button class="rounded border border-darkborderc px-2 py-0.5 text-xs text-textcolor2 hover:text-textcolor" onclick={() => pickRecent(5)}>{language.sheetSuiteReflectPickRecent.replace('{n}', '5')}</button>
@@ -278,7 +311,7 @@
         <div class="flex items-center gap-2 px-4 py-3 border-t border-darkborderc">
             {#if phase === 'idle'}
                 <span class="text-xs text-textcolor2 flex-1 tabular-nums">{language.sheetSuiteReflectPicked.replace('{n}', String(chosenIdx.length)).replace('{t}', chosenTokens.toLocaleString())}{#if sheetTokens !== null}{' ' + language.sheetSuiteReflectSheetTokens.replace('{n}', String(relevant.length)).replace('{t}', sheetTokens.toLocaleString())}{/if}</span>
-                <button class="sheet-reflect-run flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold bg-borderc text-white disabled:opacity-40" disabled={chosenIdx.length === 0} onclick={run}>
+                <button class="sheet-reflect-run flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold bg-borderc text-white disabled:opacity-40" disabled={!chosenIdx.length || !relevant.length} onclick={run}>
                     <SparklesIcon size={15} />{language.sheetSuiteReflectRun}
                 </button>
             {:else}

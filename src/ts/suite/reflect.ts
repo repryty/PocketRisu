@@ -97,11 +97,11 @@ Output a single JSON array only, with no explanation or code fences. Each item i
 {"op":"newLore","title":"entry title","text":"entry content (may span lines)","reason":...}`
 
 /** The prompt for the auxiliary model. */
-export function buildReflectPrompt(char: ReflectCharLike, messages: MessageLike[], pickedIn: Iterable<number>, userName: string, opts: SheetOptions = {}, system: string = REFLECT_SYSTEM) {
+export function buildReflectPrompt(char: ReflectCharLike, messages: MessageLike[], pickedIn: Iterable<number>, userName: string, opts: SheetOptions = {}, system: string = REFLECT_SYSTEM, selected?: ReturnType<typeof reflectSources>) {
     const picked = [...pickedIn]
     const charName = char.name || 'char'
     const parts: string[] = []
-    for (const src of relevantSources(char, messages, picked, opts)) {
+    for (const src of selected ?? relevantSources(char, messages, picked, opts)) {
         const blanks = findUnfilled(src.text, opts).map((f) => `line ${f.line + 1} ${f.label}`)
         parts.push(`### [${targetId(src.target)}] ${src.target.kind === 'desc' ? 'Description' : src.title}\n`
             + (blanks.length ? `Blanks: ${blanks.join(', ')}\n` : '')
@@ -109,7 +109,7 @@ export function buildReflectPrompt(char: ReflectCharLike, messages: MessageLike[
     }
     const user = `## Sheets\n\n${parts.join('\n\n')}\n\n## Chat\n\n${chatTranscript(messages, charName, userName, picked)}\n\n## Edits (JSON array)`
     return [
-        { role: 'system' as const, content: system },
+        { role: 'system' as const, content: selected ? system + '\nOnly edit the listed targets. Do not propose newLore.' : system },
         { role: 'user' as const, content: user },
     ]
 }
@@ -132,10 +132,10 @@ function extractArray(text: string): unknown[] | null {
  * Parse the model's answer against the sheets it was shown. Proposals that do
  * not fit (unknown target, line out of range, no-op) are dropped.
  */
-export function parseReflectResponse(text: string, char: ReflectCharLike): ReflectProposal[] | null {
+export function parseReflectResponse(text: string, char: ReflectCharLike, selected?: ReturnType<typeof reflectSources>): ReflectProposal[] | null {
     const arr = extractArray(text)
     if (!arr) return null
-    const sources = new Map(reflectSources(char).map((s) => [targetId(s.target), s.text.split('\n')]))
+    const sources = new Map((selected ?? reflectSources(char)).map((s) => [targetId(s.target), s.text.split('\n')]))
     const out: ReflectProposal[] = []
     for (const raw of arr) {
         if (!raw || typeof raw !== 'object') continue
@@ -143,6 +143,7 @@ export function parseReflectResponse(text: string, char: ReflectCharLike): Refle
         const text = typeof r.text === 'string' ? r.text : ''
         const reason = typeof r.reason === 'string' ? r.reason : undefined
         if (r.op === 'newLore') {
+            if (selected) continue
             const title = typeof r.title === 'string' ? r.title.trim() : ''
             if (!title || !text.trim()) continue
             out.push({ id: out.length, target: null, op: 'newLore', line: null, text: text.trim(), title, reason })

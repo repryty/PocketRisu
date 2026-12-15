@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildReflectPrompt, parseReflectResponse, applyToText, chatTranscript, relevantSources, type ReflectProposal } from './reflect'
+import { buildReflectPrompt, parseReflectResponse, applyToText, chatTranscript, relevantSources, reflectSources, type ReflectProposal } from './reflect'
 
 const char = {
     name: '리나',
@@ -113,4 +113,15 @@ describe('relevantSources', () => {
         expect(relevantSources(big, msgs, [1]).map((s) => s.title)).toEqual(['desc', '카이', '세라'])
         expect(relevantSources(big, msgs, [0, 1]).map((s) => s.title)).toEqual(['desc', '카이', '세라', '학교'])
     })
+})
+
+it('limits manual reflection to the exact sheets selected, retaining original indexes', () => {
+    const selected = reflectSources(char).filter(s => s.title === '학교')
+    const [, user] = buildReflectPrompt(char, [{ role: 'user', data: '카이' }], [0], '유저', {}, undefined, selected)
+    expect(user.content).toContain('[lore:2]')
+    expect(user.content).not.toContain('[desc]')
+    expect(user.content).not.toContain('[lore:0]')
+    const edits = ['desc', 'lore:0', 'lore:2'].map(target => ({ target, op: 'replace', line: 1, text: '위치: 북쪽' }))
+    const result = parseReflectResponse(JSON.stringify([...edits, { op: 'newLore', title: '새 항목', text: '내용' }]), char, selected)
+    expect(result?.map(p => p.target)).toEqual([{ kind: 'lore', index: 2 }])
 })

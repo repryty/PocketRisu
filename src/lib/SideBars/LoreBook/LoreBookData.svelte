@@ -3,7 +3,7 @@
     import { v4 } from "uuid";
     import { language } from "../../../lang";
     import { getCurrentCharacter, getCurrentChat, type loreBook } from "../../../ts/storage/database.svelte";
-    import { alertConfirm, alertMd } from "../../../ts/alert";
+    import { alertConfirm, alertMd, alertSelect } from "../../../ts/alert";
     import Check from "../../UI/GUI/CheckInput.svelte";
     import Help from "../../Others/Help.svelte";
     import TextInput from "../../UI/GUI/TextInput.svelte";
@@ -12,6 +12,14 @@
     import { tokenizeAccurate } from "src/ts/tokenizer";
     import { DBState } from "src/ts/stores.svelte";
     import LoreBookList from "./LoreBookList.svelte";
+
+    async function insertPreset() {
+        const presets = [language.sheetSuitePerson, language.sheetSuitePlace, language.sheetSuiteEvent]
+        const index = parseInt(await alertSelect(presets.map(p => p.split('\n')[0]), language.sheetSuiteInsert))
+        const preset = presets[index]
+        if (!preset) return
+        value.content = (value.content ? value.content + '\n\n' : '') + '## ' + preset
+    }
 
     interface Props {
         value: loreBook;
@@ -259,7 +267,13 @@
             <span class="text-textcolor mt-4">{language.insertOrder} <Help key="loreorder"/></span>
             <NumberInput bind:value={value.insertorder} min={0} max={1000}/>
             <span class="text-textcolor mt-4 mb-2">{language.prompt}</span>
-            <TextAreaInput highlight autocomplete="off" bind:value={value.content} />
+            <TextAreaInput highlight autocomplete="off" bind:value={value.content}>
+                {#snippet actions()}
+                    <button type="button" class="mr-auto flex items-center gap-1 p-1 text-xs hover:text-textcolor" onclick={insertPreset}>
+                        <PlusIcon size={15} />{language.sheetSuiteInsert}
+                    </button>
+                {/snippet}
+            </TextAreaInput>
             <span class="text-textcolor2 mt-2 mb-2 text-sm">{tokens} {language.tokens}</span>
             <div class="flex items-center mt-4">
                 <Check bind:check={value.alwaysActive} name={language.alwaysActive}/>

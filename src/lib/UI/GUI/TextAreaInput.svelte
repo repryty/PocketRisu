@@ -165,6 +165,7 @@
     </div>
     {#if showActionBar}
         <div class="shrink-0 flex items-center justify-end gap-0.5 px-1.5 py-1 border-t border-darkborderc text-textcolor2">
+            {@render actions?.()}
             <button type="button" class="p-1 rounded hover:text-textcolor transition-colors" title={language.copy} aria-label={language.copy} onclick={copyValue}>
                 {#if copied}
                     <CheckIcon size={16} class="text-green-500" />
@@ -216,6 +217,7 @@
         highlight?: boolean;
         onchange?: () => void;
         popupLanguage?: string;
+        actions?: import('svelte').Snippet;
         actionBar?: boolean;
     }
 
@@ -235,6 +237,7 @@
         highlight = false,
         onchange = () => {},
         popupLanguage = 'markdown',
+        actions,
         actionBar = undefined
     }: Props = $props();
     // `actionBar` prop overrides per-field; otherwise follow the accessibility toggle.
