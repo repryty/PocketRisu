@@ -117,11 +117,23 @@ describe('relevantSources', () => {
 
 it('limits manual reflection to the exact sheets selected, retaining original indexes', () => {
     const selected = reflectSources(char).filter(s => s.title === '학교')
-    const [, user] = buildReflectPrompt(char, [{ role: 'user', data: '카이' }], [0], '유저', {}, undefined, selected)
+    const [system, user] = buildReflectPrompt(char, [{ role: 'user', data: '카이' }], [0], '유저', {}, undefined, selected)
     expect(user.content).toContain('[lore:2]')
     expect(user.content).not.toContain('[desc]')
     expect(user.content).not.toContain('[lore:0]')
     const edits = ['desc', 'lore:0', 'lore:2'].map(target => ({ target, op: 'replace', line: 1, text: '위치: 북쪽' }))
     const result = parseReflectResponse(JSON.stringify([...edits, { op: 'newLore', title: '새 항목', text: '내용' }]), char, selected)
-    expect(result?.map(p => p.target)).toEqual([{ kind: 'lore', index: 2 }])
+    expect(system.content).not.toContain('Do not propose newLore')
+    expect(result?.map(p => p.target)).toEqual([{ kind: 'lore', index: 2 }, null])
+})
+
+it('supports new entries alone and respects opting out', () => {
+    const response = JSON.stringify([
+        { op: 'newLore', title: '검은 숲', text: '왕국 북쪽의 숲' },
+        { op: 'insert', target: 'desc', line: 0, text: '숲' },
+    ])
+    expect(buildReflectPrompt(char, [], [], '', {}, undefined, [])[0].content).toContain('Only propose newLore')
+    expect(parseReflectResponse(response, char, [])?.map(p => p.op)).toEqual(['newLore'])
+    expect(buildReflectPrompt(char, [], [], '', {}, undefined, undefined, false)[0].content).toContain('Do not propose newLore')
+    expect(parseReflectResponse(response, char, undefined, false)?.map(p => p.op)).toEqual(['insert'])
 })

@@ -1746,6 +1746,7 @@ export const languageEnglish = {
     sheetSuiteReflectApply: "Apply {n}",
     sheetSuiteReflectApplied: "Applied {n}.",
     sheetSuiteReflectSkipped: "Skipped {n} lines changed meanwhile.",
+    sheetSuiteReflectSuggestNewLore: "Suggest new lorebook entries",
     sheetSuiteReflectNewLore: "New lorebook entries",
     sheetSuiteReflectFooter: "Applied edits can be undone from the edit history.",
     sheetSuiteReflectPickRecent: "Last {n}",

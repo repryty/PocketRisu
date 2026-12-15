@@ -53,6 +53,7 @@
     // The sheets go along with the messages: show their share of the cost too.
     const sheetOpts = $derived(sheetOptionsFromSettings(char.sheetSuite))
     const sheets = $derived(reflectSources(char))
+    let allowNewLore = $state(true)
     let manual = $state<string[] | null>(null)
     const relevant = $derived.by(() => {
         if (manual === null) return relevantSources(char, messages, chosenIdx, sheetOpts)
@@ -99,9 +100,10 @@
         message = null
         abort?.abort()
         abort = new AbortController()
-        const selected = manual === null ? undefined : relevant
+        const selected = relevant
+        const includeNewLore = allowNewLore
         snapshot = new Map(relevant.map((s) => [targetId(s.target), s.text]))
-        const prompt = buildReflectPrompt(char, messages, chosenIdx, userName, sheetOpts, suitePrompt(DBState.db.sheetSuitePrompts, 'reflect'), selected)
+        const prompt = buildReflectPrompt(char, messages, chosenIdx, userName, sheetOpts, suitePrompt(DBState.db.sheetSuitePrompts, 'reflect'), selected, includeNewLore)
         try {
             const res = await requestChatData({
                 formated: prompt,
@@ -117,7 +119,7 @@
                 error = res.type === 'fail' ? res.result : 'Unexpected response type'
                 return
             }
-            const parsed = parseReflectResponse(res.result, char, selected)
+            const parsed = parseReflectResponse(res.result, char, selected, includeNewLore)
             if (!parsed) {
                 phase = 'error'
                 error = language.sheetSuiteReflectParseError
@@ -228,6 +230,10 @@
                         <button class="rounded border border-darkborderc px-2 py-1 text-xs" class:bg-borderc={manual === null} aria-pressed={manual === null} onclick={() => manual = null}>{language.sheetSuiteAuto}</button>
                         <button class="text-xs text-textcolor2 hover:text-textcolor" onclick={() => manual = []}>{language.sheetSuiteReflectPickNone}</button>
                     </div>
+                    <label class="flex items-center gap-2 px-3 py-1 cursor-pointer hover:bg-selected/20">
+                        <input type="checkbox" bind:checked={allowNewLore} />
+                        {language.sheetSuiteReflectSuggestNewLore}
+                    </label>
                     <div class="max-h-40 overflow-y-auto">
                         {#each sheets as sheet (targetId(sheet.target))}
                             {@const id = targetId(sheet.target)}
@@ -311,7 +317,7 @@
         <div class="flex items-center gap-2 px-4 py-3 border-t border-darkborderc">
             {#if phase === 'idle'}
                 <span class="text-xs text-textcolor2 flex-1 tabular-nums">{language.sheetSuiteReflectPicked.replace('{n}', String(chosenIdx.length)).replace('{t}', chosenTokens.toLocaleString())}{#if sheetTokens !== null}{' ' + language.sheetSuiteReflectSheetTokens.replace('{n}', String(relevant.length)).replace('{t}', sheetTokens.toLocaleString())}{/if}</span>
-                <button class="sheet-reflect-run flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold bg-borderc text-white disabled:opacity-40" disabled={!chosenIdx.length || !relevant.length} onclick={run}>
+                <button class="sheet-reflect-run flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold bg-borderc text-white disabled:opacity-40" disabled={!chosenIdx.length || (!relevant.length && !allowNewLore)} onclick={run}>
                     <SparklesIcon size={15} />{language.sheetSuiteReflectRun}
                 </button>
             {:else}

@@ -87,7 +87,7 @@ Rules:
 - If a blank field (the "Blanks" list below) can be filled from the chat, fill it first.
 - Follow the existing format (label: value, headings, list markers).
 - Leave unrelated lines alone. Do not make edits that only polish wording.
-- If a new person or place not in the sheets has become important in the chat, you may propose a new lorebook entry.
+- Propose a new lorebook entry (newLore) for an important new subject such as a character, place, group, object, or event that deserves its own entry. Use a concise title suitable as a trigger keyword. Prefer updating an existing entry for the same subject.
 - Write in Korean.
 - If there is nothing to add, output an empty array.
 
@@ -97,7 +97,7 @@ Output a single JSON array only, with no explanation or code fences. Each item i
 {"op":"newLore","title":"entry title","text":"entry content (may span lines)","reason":...}`
 
 /** The prompt for the auxiliary model. */
-export function buildReflectPrompt(char: ReflectCharLike, messages: MessageLike[], pickedIn: Iterable<number>, userName: string, opts: SheetOptions = {}, system: string = REFLECT_SYSTEM, selected?: ReturnType<typeof reflectSources>) {
+export function buildReflectPrompt(char: ReflectCharLike, messages: MessageLike[], pickedIn: Iterable<number>, userName: string, opts: SheetOptions = {}, system: string = REFLECT_SYSTEM, selected?: ReturnType<typeof reflectSources>, allowNewLore = true) {
     const picked = [...pickedIn]
     const charName = char.name || 'char'
     const parts: string[] = []
@@ -107,9 +107,14 @@ export function buildReflectPrompt(char: ReflectCharLike, messages: MessageLike[
             + (blanks.length ? `Blanks: ${blanks.join(', ')}\n` : '')
             + '```\n' + numbered(src.text) + '\n```')
     }
+    const scope = selected?.length === 0 && allowNewLore
+        ? 'Only propose newLore entries. Do not replace or insert lines.'
+        : 'Only replace or insert lines in the listed sheets.' + (allowNewLore
+            ? ' You may also propose new lorebook entries using {"op":"newLore","title":"entry title","text":"entry content","reason":"short reason"}.'
+            : ' Do not propose newLore.')
     const user = `## Sheets\n\n${parts.join('\n\n')}\n\n## Chat\n\n${chatTranscript(messages, charName, userName, picked)}\n\n## Edits (JSON array)`
     return [
-        { role: 'system' as const, content: selected ? system + '\nOnly edit the listed targets. Do not propose newLore.' : system },
+        { role: 'system' as const, content: system + '\n' + scope },
         { role: 'user' as const, content: user },
     ]
 }
@@ -132,7 +137,7 @@ function extractArray(text: string): unknown[] | null {
  * Parse the model's answer against the sheets it was shown. Proposals that do
  * not fit (unknown target, line out of range, no-op) are dropped.
  */
-export function parseReflectResponse(text: string, char: ReflectCharLike, selected?: ReturnType<typeof reflectSources>): ReflectProposal[] | null {
+export function parseReflectResponse(text: string, char: ReflectCharLike, selected?: ReturnType<typeof reflectSources>, allowNewLore = true): ReflectProposal[] | null {
     const arr = extractArray(text)
     if (!arr) return null
     const sources = new Map((selected ?? reflectSources(char)).map((s) => [targetId(s.target), s.text.split('\n')]))
@@ -143,7 +148,7 @@ export function parseReflectResponse(text: string, char: ReflectCharLike, select
         const text = typeof r.text === 'string' ? r.text : ''
         const reason = typeof r.reason === 'string' ? r.reason : undefined
         if (r.op === 'newLore') {
-            if (selected) continue
+            if (!allowNewLore) continue
             const title = typeof r.title === 'string' ? r.title.trim() : ''
             if (!title || !text.trim()) continue
             out.push({ id: out.length, target: null, op: 'newLore', line: null, text: text.trim(), title, reason })

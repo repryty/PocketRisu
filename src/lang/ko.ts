@@ -1875,6 +1875,7 @@ export const languageKorean = {
   sheetSuiteReflectApply: "{n}개 적용",
   sheetSuiteReflectApplied: "{n}개를 적용했습니다.",
   sheetSuiteReflectSkipped: "그사이 바뀐 줄 {n}개는 건너뛰었습니다.",
+  sheetSuiteReflectSuggestNewLore: "새 로어북 항목 추가 제안",
   sheetSuiteReflectNewLore: "새 로어북 항목",
   sheetSuiteReflectFooter: "적용한 수정은 편집 기록에서 되돌릴 수 있습니다.",
   sheetSuiteReflectPickRecent: "최근 {n}개",
