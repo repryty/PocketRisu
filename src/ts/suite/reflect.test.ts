@@ -137,3 +137,15 @@ it('supports new entries alone and respects opting out', () => {
     expect(buildReflectPrompt(char, [], [], '', {}, undefined, undefined, false)[0].content).toContain('Do not propose newLore')
     expect(parseReflectResponse(response, char, undefined, false)?.map(p => p.op)).toEqual(['insert'])
 })
+
+it('inserts a missing field inside an existing entry even with new entries disabled', () => {
+    const selected = [{ target: { kind: 'lore' as const, index: 0 }, title: '카이', text: '이름: 카이\n성격: 활발함\n## 관계' }]
+    const [system] = buildReflectPrompt(char, [{ role: 'user', data: '카이의 취미는 등산이야.' }], [0], '유저', {}, undefined, selected, false)
+    expect(system.content).toContain('one insert per new "label: value"')
+    const proposals = parseReflectResponse(JSON.stringify([
+        { target: 'lore:0', op: 'insert', line: 2, text: '취미: 등산' },
+        { op: 'newLore', title: '카이', text: '취미: 등산' },
+    ]), char, selected, false)
+    expect(proposals).toHaveLength(1)
+    expect(applyToText(selected[0].text, proposals!).text).toBe('이름: 카이\n성격: 활발함\n취미: 등산\n## 관계')
+})

@@ -297,6 +297,11 @@
                                                 <div class="flex gap-2"><span class="w-8 shrink-0"></span><span class="text-emerald-300 break-all whitespace-pre-wrap">{p.text}</span></div>
                                             {/if}
                                         {:else if p.op === 'insert'}
+                                            <div class="pl-10 text-xs text-textcolor2">
+                                                {p.line === null ? language.sheetSuiteReflectInsertEnd
+                                                    : p.line === 0 ? language.sheetSuiteReflectInsertTop
+                                                    : language.sheetSuiteReflectInsertAfter.replace('{n}', String(p.line))}
+                                            </div>
                                             <div class="flex gap-2"><span class="text-xs text-textcolor2 w-8 shrink-0 text-right pt-0.5"><PlusIcon size={13} class="inline" /></span><span class="text-emerald-300 break-all whitespace-pre-wrap">{p.text}</span></div>
                                         {:else}
                                             <div class="text-textcolor font-semibold">{p.title}</div>

@@ -101,20 +101,26 @@ export function buildReflectPrompt(char: ReflectCharLike, messages: MessageLike[
     const picked = [...pickedIn]
     const charName = char.name || 'char'
     const parts: string[] = []
-    for (const src of selected ?? relevantSources(char, messages, picked, opts)) {
+    const sources = selected ?? relevantSources(char, messages, picked, opts)
+    for (const src of sources) {
         const blanks = findUnfilled(src.text, opts).map((f) => `line ${f.line + 1} ${f.label}`)
         parts.push(`### [${targetId(src.target)}] ${src.target.kind === 'desc' ? 'Description' : src.title}\n`
             + (blanks.length ? `Blanks: ${blanks.join(', ')}\n` : '')
             + '```\n' + numbered(src.text) + '\n```')
     }
-    const scope = selected?.length === 0 && allowNewLore
+    const fieldRule = sources.some(src => src.target.kind === 'lore')
+        ? `
+For an existing lorebook subject, actively look for newly established facts even when there are no blanks. If a relevant field is missing, propose one insert per new "label: value" line inside that entry. Match nearby formatting and place it after the most related line in the correct section. If the field already exists, update it instead of duplicating it. Never use newLore for a field.
+Example only: if the chat establishes reading as a hobby, use {"target":"lore:N","op":"insert","line":2,"text":"취미: 독서","reason":"대화에서 취미를 밝힘"}. Use the actual target ID and preceding line number from the sheet.`
+        : ''
+    const scope = sources.length === 0 && allowNewLore
         ? 'Only propose newLore entries. Do not replace or insert lines.'
         : 'Only replace or insert lines in the listed sheets.' + (allowNewLore
             ? ' You may also propose new lorebook entries using {"op":"newLore","title":"entry title","text":"entry content","reason":"short reason"}.'
             : ' Do not propose newLore.')
     const user = `## Sheets\n\n${parts.join('\n\n')}\n\n## Chat\n\n${chatTranscript(messages, charName, userName, picked)}\n\n## Edits (JSON array)`
     return [
-        { role: 'system' as const, content: system + '\n' + scope },
+        { role: 'system' as const, content: system + '\n' + scope + fieldRule },
         { role: 'user' as const, content: user },
     ]
 }
